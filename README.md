@@ -117,8 +117,8 @@ revert-on-failure path before ever pointing this at a real server.
 | Feature | State | Notes |
 |---|---|---|
 | List channels (`GET .../groups/all`) | ✅ Working | Same-origin fetch, session cookie auth |
-| Toggle a channel (`PUT .../groups/active`) | ✅ Working | Optimistic UI update, reverts + shows error on failure |
-| Remember on/off choice across reload/reconnect | ✅ Working | `channel-prefs.js`, `localStorage`-backed; reconciled against the server on every refresh |
+| Toggle a channel (`PUT .../groups/active`) | ⚠️ Limited | The server accepts the PUT; whether it changes what *this* WebTAK session receives is not guaranteed. See [docs/KNOWN-LIMITATION.md](docs/KNOWN-LIMITATION.md). Optimistic UI update, reverts + shows error on HTTP failure |
+| Remember on/off choice across reload/reconnect | ✅ Working | `channel-prefs.js`, `localStorage`-backed; re-sent to the server on every refresh (same limitation as the toggle) |
 | Filter/search by name | ✅ Working | Client-side, case-insensitive substring |
 | Direction badge (IN / OUT / BOTH) | ✅ Working | Cosmetic only — doesn't affect the toggle |
 | Real docked WebTAK drawer (like Contacts / Point Dropper) | ✅ Working | `Drawer` model + `drawers:[...]` on the Plugin, read directly out of WebTAK's own bundle — see `plugin/index.js` |
@@ -182,6 +182,7 @@ against a mocked Marti API. Only the built `dist/` bundle goes into WebTAK.
 
 ## Notes & limits
 
+- **Toggles may not apply to this session.** See [docs/KNOWN-LIMITATION.md](docs/KNOWN-LIMITATION.md).
 - **Requires an authenticated WebTAK session** — the plugin is same-origin and relies on
   the page's existing TAK Server session cookie. There's nothing to configure for this in
   production; `takServerBase` in Settings exists only to point at a different server
