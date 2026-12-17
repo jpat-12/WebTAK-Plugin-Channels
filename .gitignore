@@ -1,2 +1,52 @@
 # Ignore everything in Working-Exclude
 Working-Exclude/
+
+# --- From TAK-Template-AgentWorkspace (webtak-cloudtak + infra rules) ---
+# dist/webtak-channels.plugin.js is deliberately TRACKED: install.sh deploys it
+# from a plain clone on the TAK Server, which may not have Node.
+
+# Dependencies & build
+node_modules/
+build/
+.cache/
+coverage/
+*.tsbuildinfo
+
+# Java / Gradle (takserver-plugin/)
+.gradle/
+takserver-plugin/**/build/
+takserver-plugin/local.properties
+*.class
+
+# Logs
+npm-debug.log*
+*.log
+
+# Env / secrets — NEVER commit
+.env
+.env.*
+!.env.example
+.env.local
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+credentials.json
+secrets.json
+.claude/settings.local.json
+
+# TAK endpoints / certs / captures
+*.har
+*.pcap
+CoreConfig.xml
+
+# IDE / OS
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+*~

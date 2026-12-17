@@ -1,5 +1,11 @@
 # Known limitation: a channel toggle may not change what this WebTAK session receives
 
+> **Applies to session mode only.** On a server with the Channels Cert Broker installed, the
+> panel enrolls a per-user TAK certificate at sign-in and sends reads and toggles through the
+> broker (see the README), which is meant to close this gap. That path is built but not yet
+> tested on a live server. Without the broker, the panel falls back to the WebTAK session and
+> everything below applies.
+
 **Short version.** The Channels panel can read your groups and send TAK Server a new
 active/inactive list, and the server accepts it. What the plugin cannot do is make sure
 that change is applied to the connection that feeds *this* WebTAK page. In a browser,
