@@ -523,7 +523,7 @@ function getChannelsApi() {
 
 /* ===== src/styles.js ===== */
 // Injected stylesheet (kept as a JS string so the plugin stays a single self-contained
-// bundle with no external CSS fetch — friendly to WebTAK's CSP). Theme matches VISTA/ILWG,
+// bundle with no external CSS fetch — friendly to WebTAK's CSP). Theme matches VISTA,
 // consistent with the sibling Video Viewer plugin.
 
 const CSS = `

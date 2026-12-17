@@ -19,7 +19,7 @@ maintaining TAK ecosystem software:
 - **InfraTAK** — TAK Server, Authentik, restreamers, and related infrastructure
 
 TAK (Team Awareness Kit) software is used operationally by first responders,
-search-and-rescue teams, Civil Air Patrol, and similar organizations. **Treat
+search-and-rescue teams, and similar organizations. **Treat
 every repository as if an adversary will read the public history.** Mistakes
 here are not just bugs — they can be operational-security (OPSEC) failures.
 

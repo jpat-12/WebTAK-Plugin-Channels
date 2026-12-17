@@ -54,8 +54,8 @@ PascalCase, descriptive, as short as is still clear.
 ## Variant tag (optional, suffix only)
 
 Append `_<Variant>` for an audience- or version-specific build:
-`_CAP` (Civil Air Patrol), `_CIV`, `_MIL`, `_v2`.
-Example: `CloudTAK-Plugin-StatusBoard_CAP`.
+`_CIV`, `_MIL`, `_v2`.
+Example: `ATAK-Plugin-QuickNote_CIV`.
 
 ---
 

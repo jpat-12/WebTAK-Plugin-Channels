@@ -9,7 +9,7 @@ background, not security policy — but it explains *why* the security rules exi
 **TAK = Team Awareness Kit** — a geospatial situational-awareness platform. It
 shows a shared map with the real-time positions of team members, markers, and
 data, synced through a TAK Server. Used by military, first responders,
-search-and-rescue, and organizations like Civil Air Patrol.
+search-and-rescue, and similar organizations.
 
 ### The clients
 | Client | Platform | Build stack |
