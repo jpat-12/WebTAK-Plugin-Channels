@@ -27,6 +27,7 @@
 import channels from './src/core.js';
 import { ChannelsPanel } from './src/ui.js';
 import { injectStyles } from './src/styles.js';
+import { PLUGIN_VERSION } from './src/config.js';
 
 const LOG = '[WebTAK Channels]';
 const PLUGIN_ID = 'watc-channels';
@@ -79,7 +80,7 @@ function registerWithWebTAK() {
     const plugin = new pluginApi.models.Plugin({
       name: PLUGIN_ID,
       description: 'Toggle which TAK Server groups (data-sync channels) are active for this connection.',
-      version: '0.1.0',
+      version: PLUGIN_VERSION,
       tools: [tool],
       drawers: drawer ? [drawer] : [],
     });

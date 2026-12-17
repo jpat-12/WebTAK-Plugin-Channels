@@ -17,6 +17,18 @@ const CSS = `
 .watc-refresh:hover { color: #fff; border-color: #444; }
 .watc-refresh:disabled { opacity: .5; cursor: default; }
 
+.watc-cert { padding: 8px 14px; font-size: 11px; line-height: 1.4; border-bottom: 1px solid #242424;
+  color: #9aa3b5; flex: 0 0 auto; }
+.watc-cert:empty { display: none; }
+.watc-cert.cert { color: #24c265; }
+.watc-cert.warn { color: #ffb86e; }
+.watc-cert.error { color: #ff8a8a; }
+.watc-cert-form { display: flex; gap: 6px; margin-top: 6px; }
+.watc-cert-btn { background: transparent; color: #cfd6e6; border: 1px solid #2a2a30; padding: 4px 8px;
+  border-radius: 6px; cursor: pointer; font-size: 11px; margin-left: 6px; }
+.watc-cert-form .watc-cert-btn { margin-left: 0; }
+.watc-cert-btn:hover { color: #fff; border-color: #444; }
+
 .watc-body { overflow: auto; flex: 1 1 auto; }
 .watc-empty, .watc-error { padding: 20px; text-align: center; color: #7c8598; font-size: 12px; }
 .watc-error { color: #ff8a8a; }
