@@ -12,8 +12,12 @@
 //
 // Each toggle applies immediately (optimistic UI update, PUT to the server, revert on
 // failure) rather than requiring a separate "Save" step, matching ATAK's behavior.
+//
+// Reads and writes go through channels-api.js, which uses the user's TAK certificate
+// via the cert broker plugin when the server has it, else the WebTAK session. The strip
+// under the toolbar shows which, and is where the one-time password prompt appears.
 
-import { fetchGroups, pushActiveGroups } from './marti-groups.js';
+import { getChannelsApi } from './channels-api.js';
 import { getConfig } from './config.js';
 import { getSavedActive, saveActive } from './channel-prefs.js';
 
@@ -30,10 +34,19 @@ export class ChannelsPanel {
         <input class="watc-search" type="text" placeholder="Filter channels…" />
         <button class="watc-refresh">Refresh</button>
       </div>
+      <div class="watc-cert"></div>
       <div class="watc-body"><div class="watc-empty">Loading…</div></div>
       <div class="watc-foot"></div>`;
     this.body = host.querySelector('.watc-body');
     this.foot = host.querySelector('.watc-foot');
+    this.cert = host.querySelector('.watc-cert');
+
+    this.api = getChannelsApi();
+    this.api.attach({
+      onStatus: (status) => this._renderCert(status),
+      askPassword: (username) => this._prompt('password', `TAK Server needs your password once to issue a certificate for ${username}. It is not stored.`),
+      askUsername: () => this._prompt('text', 'Your TAK username, for the certificate:'),
+    });
 
     host.querySelector('.watc-refresh').addEventListener('click', () => this.refresh());
     host.querySelector('.watc-search').addEventListener('input', (e) => {
@@ -52,7 +65,7 @@ export class ChannelsPanel {
     this.body.innerHTML = `<div class="watc-empty">Loading…</div>`;
     try {
       const { takServerBase } = getConfig();
-      this.groups = await fetchGroups(takServerBase);
+      this.groups = await this.api.fetchGroups();
       await this._reconcileSavedPrefs(takServerBase);
       this._render();
     } catch (err) {
@@ -78,7 +91,7 @@ export class ChannelsPanel {
     });
     if (!changed) return;
     try {
-      await pushActiveGroups(takServerBase, this.groups);
+      await this.api.pushActiveGroups(this.groups);
     } catch {
       // Best effort — the panel still shows the intended state; a later refresh/toggle retries.
     }
@@ -133,9 +146,8 @@ export class ChannelsPanel {
     row.classList.add('pending');
     input.disabled = true;
     try {
-      const { takServerBase } = getConfig();
-      await pushActiveGroups(takServerBase, this.groups);
-      saveActive(takServerBase, group.name, next);
+      await this.api.pushActiveGroups(this.groups);
+      saveActive(getConfig().takServerBase, group.name, next);
     } catch (err) {
       group.active = prev;
       input.checked = prev;
@@ -146,7 +158,53 @@ export class ChannelsPanel {
     }
   }
 
+  _renderCert(status) {
+    if (this._promptOpen) return;
+    this.cert.className = `watc-cert ${status.kind}`;
+    this.cert.textContent = status.text;
+    if (status.retry) {
+      const btn = document.createElement('button');
+      btn.className = 'watc-cert-btn';
+      btn.textContent = 'Retry';
+      btn.addEventListener('click', async () => {
+        await this.api.retry();
+        this.refresh();
+      });
+      this.cert.appendChild(btn);
+    }
+  }
+
+  // An inline prompt in the status strip; resolves to the entered value, or null if the
+  // user chooses to carry on with their WebTAK session instead.
+  _prompt(type, message) {
+    this._promptOpen = true;
+    this.cert.className = 'watc-cert prompt';
+    this.cert.innerHTML = `
+      <div class="watc-cert-msg"></div>
+      <form class="watc-cert-form">
+        <input class="watc-search" type="${type}" autocomplete="${type === 'password' ? 'current-password' : 'username'}" />
+        <button class="watc-cert-btn" type="submit">Continue</button>
+        <button class="watc-cert-btn" type="button" data-skip>Skip</button>
+      </form>`;
+    this.cert.querySelector('.watc-cert-msg').textContent = message;
+    const input = this.cert.querySelector('input');
+    input.focus();
+    return new Promise((resolve) => {
+      const done = (value) => {
+        this._promptOpen = false;
+        this.cert.innerHTML = '';
+        resolve(value);
+      };
+      this.cert.querySelector('form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        done(input.value || null);
+      });
+      this.cert.querySelector('[data-skip]').addEventListener('click', () => done(null));
+    });
+  }
+
   destroy() {
+    this.api.attach({ onStatus: () => {}, askPassword: async () => null, askUsername: async () => null });
     this.host.innerHTML = '';
     this.host.classList.remove('watc-content');
   }
