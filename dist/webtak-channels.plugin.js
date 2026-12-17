@@ -13,9 +13,18 @@
 
 const STORAGE_KEY = 'watc.config.v1';
 
+// Keep in step with plugin.json. Also sent to TAK Server as signClient's ?version=,
+// which is what makes it issue a "channels" certificate.
+const PLUGIN_VERSION = '0.1.1';
+
 const DEFAULTS = {
   // Blank = same origin as the page (the normal, correct case inside WebTAK).
   takServerBase: '',
+  // 'auto': use the cert broker TAK Server plugin when the server has it, else the
+  // WebTAK session. 'off': always use the WebTAK session.
+  certMode: 'auto',
+  // TAK username for the certificate's CN. Blank = read it from WebTAK's user model.
+  username: '',
 };
 
 let current = load();
@@ -48,25 +57,25 @@ function setConfig(patch) {
 // Client for TAK Server's Marti group-membership API — the same endpoints ATAK's
 // Channels manager uses under the hood:
 //
-//   GET /Marti/api/groups/all                    -> every group (aka "channel") the
-//                                                    CURRENT connection's user is a
-//                                                    member of, each with an `active` flag.
-//   PUT /Marti/api/groups/active?clientUid=<uid>  -> re-POSTs the (possibly modified)
-//                                                    group list; the server flips each
-//                                                    group's active bit for the
-//                                                    connection identified by clientUid.
+//   GET /Marti/api/groups/all?useCache=true      -> every group (aka "channel") the
+//                                                    user is a member of, each with an
+//                                                    `active` flag from the user's saved
+//                                                    choices (useCache=true is what ATAK
+//                                                    and CloudTAK send).
+//   PUT /Marti/api/groups/active?clientUid=<uid>  -> re-sends the (possibly modified)
+//                                                    group list; the server saves each
+//                                                    group's active flag for the USER.
 //
-// The `clientUid` query param on the PUT is not optional — this was confirmed by
-// decompiling ATAK's own Channels implementation
-// (com.atakmap.android.channels.net.SetActiveServerGroupsOperation, pulled from a real
-// ATAK core main.jar): it builds the PUT URL as
-// `/api/groups/active?clientUid=` + MapView.getDeviceUid(). Without it, the server has
-// no way to know *which* live connection's routing state to update — the PUT still
-// returns 200, but nothing actually changes for your session (this was observed: a
-// channel toggle appeared to succeed but didn't stop inbound traffic, until this param
-// was added). WebTAK's equivalent of ATAK's device UID is
-// `window.WebTAK.user.getUser().clientSeed` (confirmed live: a UUID, used elsewhere in
-// WebTAK's own bundle to identify "this session" when comparing mission subscribers).
+// What the PUT does, from TAK Server's source (SubscriptionApi.doSetActiveGroups): it
+// stores the choice per username, re-authenticates that user's streaming (ATAK-style)
+// connections, and, only when `clientUid` is present, sends a "groups changed" message
+// to the user's other devices, skipping the one with that clientUid. So clientUid does
+// not pick which connection changes; it names the caller, as ATAK does with its device
+// UID (SetActiveServerGroupsOperation). WebTAK's equivalent is
+// `window.WebTAK.user.getUser().clientSeed`.
+//
+// WebTAK's own map feed is a web (OAuth) connection. TAK Server only filters it by
+// these choices when CoreConfig's <auth> has oauthUseGroupCache="true".
 //
 // A "group" here is a TAK Server broadcast/data-sync group (Blue, __ANON__, a mission's
 // group, etc) — this is the server-side mechanism ATAK's Channels UI toggles, distinct
@@ -114,7 +123,7 @@ async function req(base, path, opts = {}) {
 
 /** @returns {Promise<Array<{name:string, direction:string, type:string, bitpos:number, created:string, active:boolean}>>} */
 async function fetchGroups(base) {
-  const json = await req(base, '/Marti/api/groups/all');
+  const json = await req(base, '/Marti/api/groups/all?useCache=true');
   const data = Array.isArray(json) ? json : json.data;
   if (!Array.isArray(data)) throw new Error('Unexpected response shape from /Marti/api/groups/all');
   return data;
@@ -178,6 +187,340 @@ function saveActive(base, name, active) {
 }
 
 
+/* ===== src/cert-broker.js ===== */
+// Client for the WebTAK Channels Cert Broker, a TAK Server plugin (../../takserver-plugin)
+// that holds a TAK client certificate per user and calls TAK Server's groups API with it
+// over mutual TLS, the way CloudTAK's server does. A web page can't present a client
+// certificate itself, so the certificate has to live server-side.
+//
+// TAK Server exposes plugins at /Marti/api/plugins/<class>/submit/result on the same
+// origin as WebTAK, so this needs no extra host or proxy. The broker's session token
+// goes in the query string, never the body: TAK Server logs plugin request bodies.
+
+
+const BROKER_CLASS = 'tak.server.plugins.channels.ChannelsCertBroker';
+
+/** Thrown when this TAK Server has no broker plugin running, so callers fall back. */
+class BrokerUnavailableError extends Error {}
+
+
+/**
+ * @param {string} action  ping | begin | complete | status | groups | setGroups | forget
+ * @param {object} params  username, token, clientUid (query string)
+ * @param {*} body         JSON-serialisable request body
+ */
+async function brokerCall(base, action, params, body = {}) {
+  const qs = new URLSearchParams({ action });
+  for (const [k, v] of Object.entries(params || {})) {
+    if (v !== undefined && v !== null && v !== '') qs.set(k, v);
+  }
+  let res;
+  try {
+    res = await fetch(`${apiBase(base)}/Marti/api/plugins/${BROKER_CLASS}/submit/result?${qs}`, {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    throw new BrokerUnavailableError(`Cert broker unreachable: ${err.message}`);
+  }
+  // TAK Server answers 500 "result from plugin was null" when the plugin isn't
+  // installed or the plugin manager is down; anything that isn't our JSON means the same.
+  let json = null;
+  try { json = await res.json(); } catch { /* not JSON */ }
+  if (!res.ok || !json || typeof json.ok !== 'boolean') {
+    throw new BrokerUnavailableError(`Cert broker not available on this server (HTTP ${res.status}).`);
+  }
+  if (!json.ok) throw new Error(json.error || 'Cert broker error');
+  return json;
+}
+
+
+/* ===== src/enrollment.js ===== */
+// Gets the signed-in WebTAK user a TAK client certificate the way ATAK enrolls, with
+// the private key kept by the cert broker plugin on the TAK Server (see cert-broker.js):
+//
+//   1. GET  /Marti/api/tls/config            the subject fields TAK Server requires
+//   2. broker "begin"                        broker makes the key pair, returns only a CSR
+//   3. POST /Marti/api/tls/signClient/v2     this page asks TAK Server to sign that CSR,
+//                                            as the signed-in user. TAK Server refuses
+//                                            unless the CSR's CN is that user, which is
+//                                            what proves to the broker who we are.
+//                                            ?version= makes it add the "channels" EKU,
+//                                            without which TAK Server ignores channel
+//                                            choices made with the cert.
+//   4. broker "complete"                     broker checks the cert, stores it, and
+//                                            returns a session token kept in localStorage
+//
+// Step 3 first tries the WebTAK session cookie. If TAK Server wants HTTP Basic instead,
+// askPassword() collects the password once; it is sent with that one request and never
+// stored. The browser may show its own sign-in box instead, which works the same way.
+
+
+const SESSIONS_KEY = 'watc.cert-sessions.v1';
+
+
+function scope(base, username) {
+  const origin = apiBase(base) || (typeof location !== 'undefined' ? location.origin : '');
+  return `${origin}|${username.toLowerCase()}`;
+}
+
+function loadSessions() {
+  try { return JSON.parse(localStorage.getItem(SESSIONS_KEY) || '{}'); } catch { return {}; }
+}
+
+function getSavedToken(base, username) {
+  return loadSessions()[scope(base, username)] || null;
+}
+
+function saveToken(base, username, token) {
+  const all = loadSessions();
+  if (token) all[scope(base, username)] = token;
+  else delete all[scope(base, username)];
+  try { localStorage.setItem(SESSIONS_KEY, JSON.stringify(all)); } catch { /* private mode */ }
+}
+
+function clearToken(base, username) {
+  saveToken(base, username, null);
+}
+
+/** Parses TAK Server's <certificateConfig><nameEntries><nameEntry name= value=/>… XML. */
+function parseNameEntries(xmlText) {
+  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) {
+    throw new Error('TAK Server returned an unreadable certificate config.');
+  }
+  return Array.from(doc.getElementsByTagNameNS('*', 'nameEntry')).map((el) => ({
+    name: el.getAttribute('name'),
+    value: el.getAttribute('value'),
+  }));
+}
+
+async function fetchTlsConfig(base, authHeader) {
+  const res = await fetch(`${apiBase(base)}/Marti/api/tls/config`, {
+    credentials: 'same-origin',
+    headers: { Accept: 'application/xml', ...(authHeader ? { Authorization: authHeader } : {}) },
+  });
+  if (res.status === 401 || res.status === 403) return { authFailed: true };
+  if (!res.ok) throw new Error(`Certificate config: HTTP ${res.status}`);
+  return { entries: parseNameEntries(await res.text()) };
+}
+
+async function signClient(base, csr, clientUid, version, authHeader) {
+  const qs = new URLSearchParams({ version });
+  if (clientUid) qs.set('clientUid', clientUid);
+  const res = await fetch(`${apiBase(base)}/Marti/api/tls/signClient/v2?${qs}`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'text/plain',
+      Accept: 'application/json',
+      ...(authHeader ? { Authorization: authHeader } : {}),
+    },
+    body: csr,
+  });
+  if (res.status === 401 || res.status === 403) return { authFailed: true };
+  if (!res.ok) {
+    throw new Error(`TAK Server would not sign the certificate (HTTP ${res.status}). ` +
+      'Check that the TAK username in Channels settings matches your login.');
+  }
+  return { signed: await res.json() };
+}
+
+function basic(username, password) {
+  const bytes = new TextEncoder().encode(`${username}:${password}`);
+  return `Basic ${btoa(String.fromCharCode(...bytes))}`;
+}
+
+/**
+ * Returns the broker session for this user, enrolling first if there is none or the
+ * certificate is within the broker's renewal window (7 days, as CloudTAK does).
+ *
+ * @param {object} o
+ * @param {string} o.base         takServerBase ('' = same origin)
+ * @param {string} o.username     the signed-in TAK username
+ * @param {string} [o.clientUid]  WebTAK's clientSeed, recorded with the cert like ATAK's device UID
+ * @param {string} o.version      sent as ?version=, which turns on the channels EKU
+ * @param {() => Promise<string|null>} o.askPassword
+ * @param {(msg: string) => void} [o.onProgress]
+ * @returns {Promise<{token: string, notAfter: string, channels: boolean}>}
+ */
+async function ensureCertificate({ base, username, clientUid, version, askPassword, onProgress = () => {} }) {
+  const saved = getSavedToken(base, username);
+  if (saved) {
+    const st = await brokerCall(base, 'status', { username, token: saved });
+    if (st.enrolled && !st.renewSoon) return { token: saved, notAfter: st.notAfter, channels: st.channels };
+  }
+
+  onProgress('Requesting a certificate…');
+  let auth = null;
+  let cfg = await fetchTlsConfig(base, null);
+  if (cfg.authFailed) {
+    auth = await passwordAuth(username, askPassword);
+    cfg = await fetchTlsConfig(base, auth);
+    if (cfg.authFailed) throw new Error('TAK Server did not accept that password.');
+  }
+
+  const { csr } = await brokerCall(base, 'begin', { username }, { nameEntries: cfg.entries });
+
+  let signed = await signClient(base, csr, clientUid, version, auth);
+  if (signed.authFailed && !auth) {
+    auth = await passwordAuth(username, askPassword);
+    signed = await signClient(base, csr, clientUid, version, auth);
+  }
+  if (signed.authFailed) throw new Error('TAK Server did not accept that password.');
+
+  const done = await brokerCall(base, 'complete', { username }, signed.signed);
+  saveToken(base, username, done.token);
+  return { token: done.token, notAfter: done.notAfter, channels: done.channels };
+}
+
+async function passwordAuth(username, askPassword) {
+  const password = await askPassword();
+  if (!password) throw new Error('A password is needed to get a certificate.');
+  return basic(username, password);
+}
+
+
+/* ===== src/channels-api.js ===== */
+// Chooses how the panel reads and writes channels:
+//   - 'cert':    through the cert broker TAK Server plugin, with the user's own TAK
+//                client certificate (the CloudTAK model; see cert-broker.js)
+//   - 'session': straight to TAK Server with the WebTAK session cookie (marti-groups.js)
+// Cert mode is used when the server has the broker and the user can enroll; anything
+// else falls back to session mode so Channels keeps working.
+
+// No `as` renames: build.js concatenates modules, so imports must keep their names.
+
+/** The TAK username: the settings override, else WebTAK's user model. */
+function currentUsername() {
+  const { username } = getConfig();
+  if (username) return username.trim();
+  try {
+    const u = window.WebTAK && window.WebTAK.user && window.WebTAK.user.getUser();
+    return (u && (u.username || u.userName || u.name) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+class ChannelsApi {
+  constructor() {
+    this.mode = null;          // 'cert' | 'session' once ready
+    this.status = { kind: 'working', text: 'Checking for a certificate…' };
+    this._ready = null;
+    this._ui = { onStatus: () => {}, askPassword: async () => null, askUsername: async () => null };
+  }
+
+  /** The panel registers its prompts and status display here on every mount. */
+  attach(ui) {
+    this._ui = { ...this._ui, ...ui };
+    this._ui.onStatus(this.status);
+  }
+
+  ready() {
+    if (!this._ready) this._ready = this._init();
+    return this._ready;
+  }
+
+  /** Forget the outcome and try cert mode again (the panel's Retry button). */
+  retry() {
+    this._ready = null;
+    return this.ready();
+  }
+
+  _setStatus(status) {
+    this.status = status;
+    this._ui.onStatus(status);
+  }
+
+  async _init() {
+    const { takServerBase, certMode } = getConfig();
+    if (certMode === 'off') {
+      this.mode = 'session';
+      this._setStatus({ kind: 'session', text: 'Using your WebTAK session (certificate mode is off).' });
+      return;
+    }
+    try {
+      // Find out whether this server has the broker before asking the user anything.
+      await brokerCall(takServerBase, 'ping', {});
+      let username = currentUsername();
+      if (!username) {
+        username = ((await this._ui.askUsername()) || '').trim();
+        if (username) setConfig({ username });
+      }
+      if (!username) throw new Error('No TAK username, so no certificate.');
+      this.username = username;
+      this._setStatus({ kind: 'working', text: 'Checking for a certificate…' });
+      const cert = await ensureCertificate({
+        base: takServerBase,
+        username,
+        clientUid: currentClientUid(),
+        version: PLUGIN_VERSION,
+        askPassword: () => this._ui.askPassword(username),
+        onProgress: (text) => this._setStatus({ kind: 'working', text }),
+      });
+      this.token = cert.token;
+      this.mode = 'cert';
+      const until = new Date(cert.notAfter).toLocaleDateString();
+      this._setStatus(cert.channels
+        ? { kind: 'cert', text: `Certificate for ${username}, valid until ${until}.` }
+        : { kind: 'warn', text: `Certificate for ${username} (until ${until}) has no channels flag, so TAK Server may ignore channel changes made with it.` });
+    } catch (err) {
+      this.mode = 'session';
+      if (err instanceof BrokerUnavailableError) {
+        this._setStatus({ kind: 'session', text: 'Using your WebTAK session (this server has no cert broker).' });
+      } else {
+        this._setStatus({ kind: 'error', text: `No certificate: ${err.message} Using your WebTAK session.`, retry: true });
+      }
+    }
+  }
+
+  async fetchGroups() {
+    await this.ready();
+    const { takServerBase } = getConfig();
+    if (this.mode !== 'cert') return fetchGroups(takServerBase);
+    const res = await this._brokerWithRenew('groups', {});
+    const data = Array.isArray(res.data) ? res.data : res.data && res.data.data;
+    if (!Array.isArray(data)) throw new Error('Unexpected group list from the cert broker');
+    return data;
+  }
+
+  async pushActiveGroups(groups) {
+    await this.ready();
+    const { takServerBase } = getConfig();
+    if (this.mode !== 'cert') return pushActiveGroups(takServerBase, groups);
+    return this._brokerWithRenew('setGroups', { clientUid: currentClientUid() }, groups);
+  }
+
+  // If the broker no longer honours our token (cert expired, revoked, or the broker's
+  // store was reset), enroll again once and repeat the call.
+  async _brokerWithRenew(action, params, body) {
+    const { takServerBase } = getConfig();
+    const call = () => brokerCall(takServerBase, action, { username: this.username, token: this.token, ...params }, body);
+    try {
+      return await call();
+    } catch (err) {
+      if (err instanceof BrokerUnavailableError || !/enroll again/.test(err.message)) throw err;
+      clearToken(takServerBase, this.username);
+      await this.retry();
+      if (this.mode !== 'cert') throw err;
+      return call();
+    }
+  }
+
+}
+
+let shared = null;
+
+/** One per page, so reopening the drawer doesn't enroll again. */
+function getChannelsApi() {
+  if (!shared) shared = new ChannelsApi();
+  return shared;
+}
+
+
 /* ===== src/styles.js ===== */
 // Injected stylesheet (kept as a JS string so the plugin stays a single self-contained
 // bundle with no external CSS fetch — friendly to WebTAK's CSP). Theme matches VISTA/ILWG,
@@ -197,6 +540,18 @@ const CSS = `
   border-radius: 6px; cursor: pointer; font-size: 12px; }
 .watc-refresh:hover { color: #fff; border-color: #444; }
 .watc-refresh:disabled { opacity: .5; cursor: default; }
+
+.watc-cert { padding: 8px 14px; font-size: 11px; line-height: 1.4; border-bottom: 1px solid #242424;
+  color: #9aa3b5; flex: 0 0 auto; }
+.watc-cert:empty { display: none; }
+.watc-cert.cert { color: #24c265; }
+.watc-cert.warn { color: #ffb86e; }
+.watc-cert.error { color: #ff8a8a; }
+.watc-cert-form { display: flex; gap: 6px; margin-top: 6px; }
+.watc-cert-btn { background: transparent; color: #cfd6e6; border: 1px solid #2a2a30; padding: 4px 8px;
+  border-radius: 6px; cursor: pointer; font-size: 11px; margin-left: 6px; }
+.watc-cert-form .watc-cert-btn { margin-left: 0; }
+.watc-cert-btn:hover { color: #fff; border-color: #444; }
 
 .watc-body { overflow: auto; flex: 1 1 auto; }
 .watc-empty, .watc-error { padding: 20px; text-align: center; color: #7c8598; font-size: 12px; }
@@ -277,6 +632,10 @@ function injectStyles() {
 //
 // Each toggle applies immediately (optimistic UI update, PUT to the server, revert on
 // failure) rather than requiring a separate "Save" step, matching ATAK's behavior.
+//
+// Reads and writes go through channels-api.js, which uses the user's TAK certificate
+// via the cert broker plugin when the server has it, else the WebTAK session. The strip
+// under the toolbar shows which, and is where the one-time password prompt appears.
 
 
 class ChannelsPanel {
@@ -292,10 +651,19 @@ class ChannelsPanel {
         <input class="watc-search" type="text" placeholder="Filter channels…" />
         <button class="watc-refresh">Refresh</button>
       </div>
+      <div class="watc-cert"></div>
       <div class="watc-body"><div class="watc-empty">Loading…</div></div>
       <div class="watc-foot"></div>`;
     this.body = host.querySelector('.watc-body');
     this.foot = host.querySelector('.watc-foot');
+    this.cert = host.querySelector('.watc-cert');
+
+    this.api = getChannelsApi();
+    this.api.attach({
+      onStatus: (status) => this._renderCert(status),
+      askPassword: (username) => this._prompt('password', `TAK Server needs your password once to issue a certificate for ${username}. It is not stored.`),
+      askUsername: () => this._prompt('text', 'Your TAK username, for the certificate:'),
+    });
 
     host.querySelector('.watc-refresh').addEventListener('click', () => this.refresh());
     host.querySelector('.watc-search').addEventListener('input', (e) => {
@@ -314,7 +682,7 @@ class ChannelsPanel {
     this.body.innerHTML = `<div class="watc-empty">Loading…</div>`;
     try {
       const { takServerBase } = getConfig();
-      this.groups = await fetchGroups(takServerBase);
+      this.groups = await this.api.fetchGroups();
       await this._reconcileSavedPrefs(takServerBase);
       this._render();
     } catch (err) {
@@ -340,7 +708,7 @@ class ChannelsPanel {
     });
     if (!changed) return;
     try {
-      await pushActiveGroups(takServerBase, this.groups);
+      await this.api.pushActiveGroups(this.groups);
     } catch {
       // Best effort — the panel still shows the intended state; a later refresh/toggle retries.
     }
@@ -395,9 +763,8 @@ class ChannelsPanel {
     row.classList.add('pending');
     input.disabled = true;
     try {
-      const { takServerBase } = getConfig();
-      await pushActiveGroups(takServerBase, this.groups);
-      saveActive(takServerBase, group.name, next);
+      await this.api.pushActiveGroups(this.groups);
+      saveActive(getConfig().takServerBase, group.name, next);
     } catch (err) {
       group.active = prev;
       input.checked = prev;
@@ -408,7 +775,53 @@ class ChannelsPanel {
     }
   }
 
+  _renderCert(status) {
+    if (this._promptOpen) return;
+    this.cert.className = `watc-cert ${status.kind}`;
+    this.cert.textContent = status.text;
+    if (status.retry) {
+      const btn = document.createElement('button');
+      btn.className = 'watc-cert-btn';
+      btn.textContent = 'Retry';
+      btn.addEventListener('click', async () => {
+        await this.api.retry();
+        this.refresh();
+      });
+      this.cert.appendChild(btn);
+    }
+  }
+
+  // An inline prompt in the status strip; resolves to the entered value, or null if the
+  // user chooses to carry on with their WebTAK session instead.
+  _prompt(type, message) {
+    this._promptOpen = true;
+    this.cert.className = 'watc-cert prompt';
+    this.cert.innerHTML = `
+      <div class="watc-cert-msg"></div>
+      <form class="watc-cert-form">
+        <input class="watc-search" type="${type}" autocomplete="${type === 'password' ? 'current-password' : 'username'}" />
+        <button class="watc-cert-btn" type="submit">Continue</button>
+        <button class="watc-cert-btn" type="button" data-skip>Skip</button>
+      </form>`;
+    this.cert.querySelector('.watc-cert-msg').textContent = message;
+    const input = this.cert.querySelector('input');
+    input.focus();
+    return new Promise((resolve) => {
+      const done = (value) => {
+        this._promptOpen = false;
+        this.cert.innerHTML = '';
+        resolve(value);
+      };
+      this.cert.querySelector('form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        done(input.value || null);
+      });
+      this.cert.querySelector('[data-skip]').addEventListener('click', () => done(null));
+    });
+  }
+
   destroy() {
+    this.api.attach({ onStatus: () => {}, askPassword: async () => null, askUsername: async () => null });
     this.host.innerHTML = '';
     this.host.classList.remove('watc-content');
   }
@@ -627,7 +1040,7 @@ function registerWithWebTAK() {
     const plugin = new pluginApi.models.Plugin({
       name: PLUGIN_ID,
       description: 'Toggle which TAK Server groups (data-sync channels) are active for this connection.',
-      version: '0.1.0',
+      version: PLUGIN_VERSION,
       tools: [tool],
       drawers: drawer ? [drawer] : [],
     });
