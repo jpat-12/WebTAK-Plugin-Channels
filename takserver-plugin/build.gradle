@@ -1,0 +1,71 @@
+// TAK Server plugin: WebTAK Channels certificate broker.
+//
+// Build:  gradle shadowJar   ->  build/libs/channels-cert-broker-<version>-all.jar
+// Test:   gradle test
+//
+// To compile against the real TAK Server Plugin SDK instead of sdk-stubs, put its path
+// in local.properties (gitignored, see local.properties.example):
+//   takserver.plugin.sdk=/path/to/takserver-plugins-<ver>-all.jar
+// The SDK jar is never committed or bundled.
+
+plugins {
+    id 'java'
+    id 'com.gradleup.shadow' version '8.3.5'
+}
+
+def versionFile = file('../plugin/plugin.json')
+version = new groovy.json.JsonSlurper().parse(versionFile).version
+group = 'tak.server.plugins.channels'
+
+def localProps = new Properties()
+def localPropsFile = file('local.properties')
+if (localPropsFile.exists()) localPropsFile.withInputStream { localProps.load(it) }
+def sdkJar = localProps.getProperty('takserver.plugin.sdk')
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    if (sdkJar) {
+        compileOnly files(sdkJar)
+    } else {
+        compileOnly project(':sdk-stubs')
+    }
+    compileOnly 'org.slf4j:slf4j-api:2.0.16'
+
+    implementation 'org.bouncycastle:bcpkix-jdk18on:1.79'
+    implementation 'org.json:json:20240303'
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.3'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation 'org.slf4j:slf4j-api:2.0.16'
+    testRuntimeOnly 'org.slf4j:slf4j-simple:2.0.16'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    // TAK Server 5.x runs on Java 17; any newer JDK can build for it.
+    options.release = 17
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-Xlint:all', '-Xlint:-processing', '-Xlint:-serial']
+}
+
+test {
+    useJUnitPlatform()
+}
+
+shadowJar {
+    archiveClassifier.set('all')
+    // TAK Server ships its own Bouncy Castle and org.json; relocate ours so neither
+    // side can load the other's version.
+    relocate 'org.bouncycastle', 'tak.server.plugins.channels.shaded.bouncycastle'
+    relocate 'org.json', 'tak.server.plugins.channels.shaded.json'
+    // Signature files no longer match once relocated. Multi-release copies are dropped
+    // too: Bouncy Castle's base classes run on Java 17, and the copies don't relocate cleanly.
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'META-INF/versions/**', 'module-info.class'
+    manifest { attributes 'Multi-Release': 'false' }
+    mergeServiceFiles()
+}
+
+jar.enabled = false
+assemble.dependsOn shadowJar
