@@ -15,7 +15,7 @@ standardizes the patterns already in heaviest use.
 
 - **Hyphens (`-`)** separate the three structural segments. Always.
 - **Underscore (`_`)** is reserved for:
-  - a trailing **variant tag** (`_CAP`, `_CIV`, `_MIL`, `_v2`)
+  - a trailing **variant tag** (`_CIV`, `_MIL`, `_v2`)
   - word breaks **inside** a multi-word proper Name (`WMD_Plotter`, `ATAK_ICU`)
 - **PascalCase** for the Name (`QuickCapture`, `LostPersonBehavior`).
 - No spaces, no double separators, no trailing separators.
@@ -67,7 +67,6 @@ ATAK-Plugin-OpenAtlas
 WinTAK-Plugin-OpenAtlas
 WinTAK-Plugin-ImageFolderSync
 WebTAK-Plugin-VideoViewer
-CloudTAK-Plugin-StatusBoard_CAP
 InfraTAK-Module-MigrateAuthentik
 InfraTAK-Plugin-TAKRestreamerQRCodes
 TAK-PluginSuite-FeatureLink
@@ -89,7 +88,6 @@ convenient — GitHub keeps a redirect from the old name, so links don't break.
 | `ATAK-Plugin_OpenAtlas` | `ATAK-Plugin-OpenAtlas` | `_` → `-` before Name |
 | `ATAK-Plugin_IEMA-Data` | `ATAK-Plugin-IEMA_Data` | separators normalized |
 | `ATAK-Plugin_HowToGuide` | `ATAK-Plugin-HowToGuide` | `_` → `-` before Name |
-| `ATAK-Plugin_FieldTAK_CAP-v2` | `ATAK-Plugin-FieldTAK_CAP_v2` | `-v2` → `_v2` variant tag |
 | `ATAK_VideoStreamingPlugin` | `ATAK-Plugin-VideoStreaming` | Type as its own segment |
 | `WinTAK-PluginTemplate` | `WinTAK-Plugin-Template` | missing separator |
 | `WinTAK-Plugin_OpenAtlas` | `WinTAK-Plugin-OpenAtlas` | `_` → `-` before Name |
@@ -97,8 +95,6 @@ convenient — GitHub keeps a redirect from the old name, so links don't break.
 | `WinTAK_Plugin-VideoStream` | `WinTAK-Plugin-VideoStream` | platform separator `_` → `-` |
 | `WinTAK-ICU_StandaloneApp` | `WinTAK-App-ICU` | Type segment + drop redundant "StandaloneApp" |
 | `CloudTAK-Plugin_3d-Models` | `CloudTAK-Plugin-3DModels` | `_` → `-`; PascalCase Name |
-| `CloudTAK-Plugin_CommandTAK_CAP` | `CloudTAK-Plugin-CommandTAK_CAP` | `_` → `-` before Name |
-| `CloudTAK-Plugin_StatusBoard_CAP` | `CloudTAK-Plugin-StatusBoard_CAP` | `_` → `-` before Name |
 | `CloudTAK-Plugin_Development` | `CloudTAK-Plugin-Development` | `_` → `-` before Name |
 | `TACTICS-ATAK_Plugin` | `ATAK-Plugin-TACTICS` | platform-first ordering |
 | `TAKSERVER-INSTALL` | `TAKServer-Installer` | casing + de-dupe w/ existing repo |
