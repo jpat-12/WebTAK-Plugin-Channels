@@ -8,9 +8,18 @@
 
 const STORAGE_KEY = 'watc.config.v1';
 
+// Keep in step with plugin.json. Also sent to TAK Server as signClient's ?version=,
+// which is what makes it issue a "channels" certificate.
+export const PLUGIN_VERSION = '0.1.1';
+
 export const DEFAULTS = {
   // Blank = same origin as the page (the normal, correct case inside WebTAK).
   takServerBase: '',
+  // 'auto': use the cert broker TAK Server plugin when the server has it, else the
+  // WebTAK session. 'off': always use the WebTAK session.
+  certMode: 'auto',
+  // TAK username for the certificate's CN. Blank = read it from WebTAK's user model.
+  username: '',
 };
 
 let current = load();

@@ -1,0 +1,3 @@
+# Copy to local.properties (gitignored) to compile against the real TAK Server Plugin SDK.
+# Use the SDK that matches your TAK Server version. Never commit the jar.
+takserver.plugin.sdk=/path/to/takserver-plugins-5.x-all.jar

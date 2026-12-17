@@ -1,0 +1,6 @@
+rootProject.name = 'channels-cert-broker'
+
+// Compile-only stand-ins for the handful of TAK Server Plugin SDK types this plugin
+// touches. Used only when no real SDK jar is configured (CI, a fresh clone). They are
+// never packaged: the real SDK classes come from TAK Server at runtime.
+include 'sdk-stubs'

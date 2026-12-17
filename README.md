@@ -4,7 +4,7 @@ Brings ATAK's **Channels** tool to WebTAK: a panel listing every TAK Server grou
 ("channel") your connection is a member of, with a toggle per channel to turn its
 CoT traffic on or off — instead of that control existing only in the ATAK client.
 
-Built for the ILWG CAP / VISTA stack, as a WebTAK sibling to
+Built for the VISTA stack, as a WebTAK sibling to
 [WebTAK-Plugin-VideoViewer](../WebTAK-Plugin-VideoViewer).
 
 ---
@@ -23,8 +23,8 @@ UI over them:
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /Marti/api/groups/all` | Every group the current session is a member of, each with an `active` flag |
-| `PUT /Marti/api/groups/active?clientUid=<uid>` | Re-post the (possibly modified) group list; server flips each group's active bit for the connection identified by `clientUid` |
+| `GET /Marti/api/groups/all?useCache=true` | Every group the user is a member of, each with an `active` flag from the user's saved choices |
+| `PUT /Marti/api/groups/active?clientUid=<uid>` | Re-post the (possibly modified) group list; the server saves each group's active flag for the user |
 
 This plugin is built the same way: no separate WebTAK-side "channels" model, just a
 panel that reads and writes that same API. Because WebTAK's page origin **is** an
@@ -32,19 +32,45 @@ authenticated TAK Server client (session cookie already set), the plugin needs n
 config, API key, or separate login — unlike the Video Viewer plugin, which talks to a
 different host (the Restreamer) and does need connection settings.
 
-### The `clientUid` requirement (found by decompiling ATAK itself, not guessed)
+### What `clientUid` does
 
-An early version of this plugin's PUT omitted `clientUid` — it returned 200 but silently
-had no effect on live inbound traffic (confirmed in testing: toggling a channel off
-stopped nothing). The fix came from decompiling ATAK's actual Channels implementation out
-of a real ATAK core `main.jar`
-(`com.atakmap.android.channels.net.SetActiveServerGroupsOperation`): it builds the PUT as
-`/api/groups/active?clientUid=` + `MapView.getDeviceUid()`. Without identifying *which*
-live connection's routing state to update, the server has nothing to apply the change to.
-WebTAK's equivalent of ATAK's device UID is `window.WebTAK.user.getUser().clientSeed` — a
-UUID confirmed live in a running session, and already used elsewhere in WebTAK's own
-bundle to identify "this session" (e.g. matching mission subscribers against the current
-user). `marti-groups.js` now sends it on every PUT.
+ATAK sends its device UID as `clientUid` on the PUT
+(`com.atakmap.android.channels.net.SetActiveServerGroupsOperation`), and this plugin sends
+WebTAK's equivalent, `window.WebTAK.user.getUser().clientSeed`. TAK Server's source
+(`SubscriptionApi.doSetActiveGroups`) shows what it is for: the change is saved per
+**username** and applied to all of that user's streaming connections, and `clientUid`
+only names the caller, so TAK Server tells the user's *other* devices that their groups
+changed and skips this one. Without it, those devices aren't told.
+
+### Server settings that decide whether WebTAK's own map follows a toggle
+
+WebTAK's map feed is an OAuth web connection, not a certificate (ATAK-style) connection.
+TAK Server applies the saved channel choices to it only when CoreConfig.xml has
+`<auth … oauthUseGroupCache="true">`; cert connections need `x509useGroupCache="true"`.
+Both default to false. Without them a toggle is saved, but the feed it should filter
+ignores it. This plugin doesn't edit CoreConfig; set them yourself.
+
+### Signing in with a certificate, the CloudTAK way
+
+CloudTAK enrolls a TAK client certificate for each user at login and makes its channel
+calls with it. A browser page can't present a certificate from JavaScript, so this repo
+adds a TAK Server plugin, the **Channels Cert Broker** (`takserver-plugin/`, see its
+README), that holds the certificate on the server. When the panel opens and the broker
+answers, the panel:
+
+1. reads the subject fields TAK Server requires (`GET /Marti/api/tls/config`);
+2. asks the broker for a CSR (the broker makes and keeps the private key);
+3. asks TAK Server to sign that CSR as the signed-in user
+   (`POST /Marti/api/tls/signClient/v2?version=…`, the same call ATAK makes), using the
+   WebTAK session, or the password once if TAK Server asks for it (never stored);
+4. hands the signed certificate back to the broker, which checks it and returns a
+   session token kept in `localStorage`.
+
+From then on the panel's reads and toggles go through the broker, which calls
+`/Marti/api/groups/*` on port 8443 with the user's certificate. The strip under the
+toolbar shows which mode is in use. Servers without the broker keep working exactly as
+before, with the WebTAK session. To turn certificates off:
+`TAKChannels.configure({ certMode: 'off' })`.
 
 ### Why a toggle only affects *future* data, not what's already on the map
 
@@ -63,10 +89,11 @@ plugin.
 
 ### Why toggles need to be remembered locally, not just server-side
 
-TAK Server's per-group `active` flag lives on the **live connection**, not on your
-account — a brand-new WebTAK session starts with whatever the server's default group
-membership is, regardless of what you chose last time. Left alone, that means a channel
-you turned off would silently come back on after every reload. `channel-prefs.js` is the
+TAK Server saves the choices per username in its active-group cache, but it only
+applies them to a connection when the group-cache settings above are on, and a cache
+entry can be reset (for example by a server restart or an admin change). In testing, a
+new WebTAK session came back with the server's default group state, so a channel you
+turned off could silently come back on after a reload. `channel-prefs.js` is the
 fix: every successful toggle is saved to `localStorage` (keyed by server + channel name),
 and each time the panel opens or refreshes, it compares the server's just-fetched state
 against your saved choices and re-applies any that drifted — in one `PUT`, before you see
@@ -85,6 +112,9 @@ plugin/
     core.js            Framework-free singleton (window.TAKChannels)
     config.js          Runtime config (takServerBase override for dev), persisted to localStorage
     marti-groups.js     GET /Marti/api/groups/all + PUT /Marti/api/groups/active client
+    channels-api.js     Picks certificate mode (cert broker) or session mode for the panel
+    cert-broker.js      Client for the Channels Cert Broker TAK Server plugin
+    enrollment.js       ATAK-style certificate enrollment at sign-in, via the broker
     channel-prefs.js     Remembers the operator's last on/off choice per channel across
                         reloads/reconnects (TAK Server resets the active flag per
                         connection, not per account — see below)
@@ -96,6 +126,9 @@ plugin/
     styles.js           Injected CSS (docked-content rules + floating-chrome rules)
 demo/
   standalone.html       Test the whole panel against a MOCKED Marti API, no TAK server needed
+                        (including a mocked cert broker and enrollment)
+takserver-plugin/       Channels Cert Broker: TAK Server plugin (Java, Gradle) that holds
+                        each user's certificate and calls the groups API with it
 ```
 
 ---
@@ -117,7 +150,7 @@ revert-on-failure path before ever pointing this at a real server.
 | Feature | State | Notes |
 |---|---|---|
 | List channels (`GET .../groups/all`) | ✅ Working | Same-origin fetch, session cookie auth |
-| Toggle a channel (`PUT .../groups/active`) | ⚠️ Limited | The server accepts the PUT; whether it changes what *this* WebTAK session receives is not guaranteed. See [docs/KNOWN-LIMITATION.md](docs/KNOWN-LIMITATION.md). Optimistic UI update, reverts + shows error on HTTP failure |
+| Toggle a channel (`PUT .../groups/active`) | ⚠️ Limited in session mode | Without the cert broker, the server accepts the PUT; whether it changes what *this* WebTAK session receives is not guaranteed. See [docs/KNOWN-LIMITATION.md](docs/KNOWN-LIMITATION.md). Optimistic UI update, reverts + shows error on HTTP failure |
 | Remember on/off choice across reload/reconnect | ✅ Working | `channel-prefs.js`, `localStorage`-backed; re-sent to the server on every refresh (same limitation as the toggle) |
 | Filter/search by name | ✅ Working | Client-side, case-insensitive substring |
 | Direction badge (IN / OUT / BOTH) | ✅ Working | Cosmetic only — doesn't affect the toggle |
@@ -125,6 +158,7 @@ revert-on-failure path before ever pointing this at a real server.
 | Draggable floating panel | ✅ Working | Fallback only, when the real drawer API isn't present |
 | WebTAK sidebar registration | ✅ Working | Falls back to a floating 🔀 launch button if the sidebar/drawer API is unavailable |
 | Purge already-displayed map data when a channel is turned off | ⬜ Not possible | Checked directly against WebTAK's CoT model — no group/channel tag survives on a cached event to filter by (see above). Only *future* CoT for that group is stopped. |
+| Per-user TAK certificate at sign-in (ATAK-style enrollment, CloudTAK-style use) | 🟡 Built, not yet tested on a live server | Needs the Channels Cert Broker TAK Server plugin; falls back to the WebTAK session without it |
 | Group *creation/membership* management | ⬜ Out of scope | That's server-side admin (TAK Server's own group admin UI), not a per-connection toggle |
 
 ## Public API (`window.TAKChannels`)
@@ -182,9 +216,10 @@ against a mocked Marti API. Only the built `dist/` bundle goes into WebTAK.
 
 ## Notes & limits
 
-- **Toggles may not apply to this session.** See [docs/KNOWN-LIMITATION.md](docs/KNOWN-LIMITATION.md).
+- **In session mode (no cert broker), toggles may not apply to this session.** See [docs/KNOWN-LIMITATION.md](docs/KNOWN-LIMITATION.md).
 - **Requires an authenticated WebTAK session** — the plugin is same-origin and relies on
-  the page's existing TAK Server session cookie. There's nothing to configure for this in
+  the page's existing TAK Server session cookie (and, in certificate mode, on the
+  cert broker plugin). There's nothing to configure for this in
   production; `takServerBase` in Settings exists only to point at a different server
   during local development.
 - **PUT sends the full group list**, not a diff — TAK Server matches groups by

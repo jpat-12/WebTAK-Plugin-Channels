@@ -37,6 +37,7 @@
 
     <h2>2 · Open the panel</h2>
     <button id="open">Open Channels</button>
+    <button id="broker">Simulate cert broker: off</button>
     <button id="fail">Toggle "simulate PUT failure"</button>
     <button id="close">Close</button>
 
@@ -46,7 +47,10 @@
       <code>GET /Marti/api/groups/all</code> / <code>PUT /Marti/api/groups/active</code> on
       the same origin, using the operator's existing session cookie.<br>
       • Drag the panel by its header; use the search box to filter by channel name.<br>
-      • Flipping a switch applies immediately (optimistic update), same as ATAK's Channels tool.
+      • Flipping a switch applies immediately (optimistic update), same as ATAK's Channels tool.<br>
+      • "Simulate cert broker" mocks the TAK Server plugin and certificate enrollment
+      (<code>/Marti/api/tls/*</code>), including the one-time password prompt. Turn it on
+      before opening the panel. Use any username and password; nothing leaves the page.
     </p>
   </div>
 
@@ -57,14 +61,60 @@
       { name: '__ANON__',      direction: 'BOTH', type: 'SYSTEM', bitpos: 0, created: '2024-01-01T00:00:00Z', active: true },
       { name: 'Blue',          direction: 'BOTH', type: 'LDAP',   bitpos: 1, created: '2024-01-01T00:00:00Z', active: true },
       { name: 'Red',           direction: 'BOTH', type: 'LDAP',   bitpos: 2, created: '2024-01-01T00:00:00Z', active: false },
-      { name: 'ILWG-CAP-Ops',  direction: 'IN',   type: 'LDAP',   bitpos: 3, created: '2024-02-10T00:00:00Z', active: true },
-      { name: 'ILWG-CAP-Log',  direction: 'OUT',  type: 'LDAP',   bitpos: 4, created: '2024-02-10T00:00:00Z', active: false },
+      { name: 'Ops-North',    direction: 'IN',   type: 'LDAP',   bitpos: 3, created: '2024-02-10T00:00:00Z', active: true },
+      { name: 'Ops-Log',      direction: 'OUT',  type: 'LDAP',   bitpos: 4, created: '2024-02-10T00:00:00Z', active: false },
       { name: 'Mission-VISTA', direction: 'BOTH', type: 'MISSION',bitpos: 5, created: '2024-05-01T00:00:00Z', active: true },
     ];
 
+    // --- Mock cert broker + enrollment (only when "Simulate cert broker" is on) ---
+    let brokerOn = false;
+    const broker = { pending: new Set(), tokens: new Map() };
+    const json = (body, status = 200) => new Response(JSON.stringify(body),
+      { status, headers: { 'Content-Type': 'application/json' } });
+
+    function mockBroker(q, body) {
+      const user = q.get('username');
+      switch (q.get('action')) {
+        case 'ping': return json({ ok: true });
+        case 'status': return json({ ok: true, enrolled: broker.tokens.get(user) === q.get('token') && !!q.get('token'),
+          notAfter: new Date(Date.now() + 365 * 864e5).toISOString(), channels: true, renewSoon: false });
+        case 'begin': broker.pending.add(user); return json({ ok: true, csr: 'MOCK-CSR-' + btoa(user) });
+        case 'complete': {
+          if (!broker.pending.delete(user)) return json({ ok: false, error: 'No enrollment in progress' });
+          const token = crypto.randomUUID();
+          broker.tokens.set(user, token);
+          return json({ ok: true, token, notAfter: new Date(Date.now() + 365 * 864e5).toISOString(), channels: true });
+        }
+        case 'groups': return broker.tokens.get(user) === q.get('token')
+          ? json({ ok: true, data: { version: '3', data: mockGroups } })
+          : json({ ok: false, error: 'No certificate session; enroll again.' });
+        case 'setGroups':
+          if (simulateFailure) return json({ ok: false, error: 'simulated failure' });
+          body.forEach((p) => { const g = mockGroups.find((m) => m.name === p.name); if (g) g.active = p.active; });
+          return json({ ok: true });
+        default: return json({ ok: false, error: 'unknown action' });
+      }
+    }
+
     const realFetch = window.fetch.bind(window);
     window.fetch = async (url, opts = {}) => {
-      const u = String(url);
+      const parsed = new URL(String(url), location.href);
+      const path = parsed.pathname;
+      if (path.includes('/Marti/api/plugins/') && brokerOn) {
+        return mockBroker(parsed.searchParams, JSON.parse(opts.body || '{}'));
+      }
+      if (path.endsWith('/Marti/api/tls/config') && brokerOn) {
+        return new Response('<ns2:certificateConfig xmlns:ns2="com.bbn.marti.config"><nameEntries>' +
+          '<nameEntry name="O" value="Demo"/><nameEntry name="OU" value="Ops"/></nameEntries></ns2:certificateConfig>',
+          { status: 200, headers: { 'Content-Type': 'application/xml' } });
+      }
+      if (path.endsWith('/Marti/api/tls/signClient/v2') && brokerOn) {
+        // Like a TAK Server that won't take the WebTAK cookie here: asks for Basic auth.
+        const auth = (opts.headers || {}).Authorization;
+        if (!auth) return new Response('', { status: 401 });
+        return json({ signedCert: 'MOCK-CERT', ca0: 'MOCK-CA' });
+      }
+      const u = path;
       if (u.endsWith('/Marti/api/groups/all')) {
         return new Response(JSON.stringify({ version: '3', type: 'com.bbn.marti.remote.groups.Group', data: mockGroups, nodeId: 'demo' }),
           { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -84,6 +134,10 @@
 
     document.getElementById('open').onclick = () => channels.open();
     document.getElementById('close').onclick = () => channels.close();
+    document.getElementById('broker').onclick = (e) => {
+      brokerOn = !brokerOn;
+      e.target.textContent = `Simulate cert broker: ${brokerOn ? 'on' : 'off'}`;
+    };
     document.getElementById('fail').onclick = (e) => {
       simulateFailure = !simulateFailure;
       e.target.textContent = simulateFailure
