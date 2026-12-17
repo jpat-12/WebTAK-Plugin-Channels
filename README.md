@@ -4,8 +4,13 @@ Brings ATAK's **Channels** tool to WebTAK: a panel listing every TAK Server grou
 ("channel") your connection is a member of, with a toggle per channel to turn its
 CoT traffic on or off — instead of that control existing only in the ATAK client.
 
-Built for the VISTA stack, as a WebTAK sibling to
-[WebTAK-Plugin-VideoViewer](../WebTAK-Plugin-VideoViewer).
+**Install** (on the TAK Server, as root or with sudo):
+
+```bash
+git clone https://github.com/jpat-12/WebTAK-Plugin-Channels.git && cd WebTAK-Plugin-Channels && sudo ./install.sh
+```
+
+Then hard-refresh WebTAK (Ctrl-Shift-R). Details are under [Installing into WebTAK](#installing-into-webtak).
 
 ---
 
