@@ -2,7 +2,7 @@
 
 > **Applies to session mode only.** On a server with the Channels Cert Broker installed, the
 > panel enrolls a per-user TAK certificate at sign-in and sends reads and toggles through the
-> broker (see the README), which is meant to close this gap. That path is built but not yet
+> broker (see [HOW-IT-WORKS.md](HOW-IT-WORKS.md)), which is meant to close this gap. That path is built but not yet
 > tested on a live server. Without the broker, the panel falls back to the WebTAK session and
 > everything below applies.
 
