@@ -18,8 +18,6 @@
 // under the toolbar shows which, and is where the one-time password prompt appears.
 
 import { getChannelsApi } from './channels-api.js';
-import { getConfig } from './config.js';
-import { getSavedActive, saveActive } from './channel-prefs.js';
 
 export class ChannelsPanel {
   constructor(host) {
@@ -66,9 +64,9 @@ export class ChannelsPanel {
     refreshBtn.disabled = true;
     this.body.innerHTML = `<div class="watc-empty">Loading…</div>`;
     try {
-      const { takServerBase } = getConfig();
+      // Show what the server has now and send nothing. The choices belong to the user, not to
+      // this browser: the newest one may have been made in ATAK.
       this.groups = await this.api.fetchGroups();
-      await this._reconcileSavedPrefs(takServerBase);
       this._render();
       this._checkFeed();
     } catch (err) {
@@ -76,27 +74,6 @@ export class ChannelsPanel {
     } finally {
       this._loading = false;
       refreshBtn.disabled = false;
-    }
-  }
-
-  // A fresh connection resets every group to the server's default active state, which
-  // drops whatever the operator previously chose. Re-apply any saved preference that
-  // disagrees with what the server just handed back, in one PUT, before rendering —
-  // so the panel never flashes the server default before snapping to the saved state.
-  async _reconcileSavedPrefs(takServerBase) {
-    let changed = false;
-    this.groups.forEach((g) => {
-      const saved = getSavedActive(takServerBase, g.name, g.direction);
-      if (saved !== null && saved !== g.active) {
-        g.active = saved;
-        changed = true;
-      }
-    });
-    if (!changed) return;
-    try {
-      await this.api.pushActiveGroups(this.groups);
-    } catch {
-      // Best effort — the panel still shows the intended state; a later refresh/toggle retries.
     }
   }
 
@@ -164,7 +141,6 @@ export class ChannelsPanel {
     input.disabled = true;
     try {
       await this.api.pushActiveGroups(this.groups);
-      saveActive(getConfig().takServerBase, group.name, group.direction, next);
       this._checkFeed();
     } catch (err) {
       group.active = prev;
