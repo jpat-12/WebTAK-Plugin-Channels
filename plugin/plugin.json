@@ -1,7 +1,7 @@
 {
   "id": "watc-channels",
   "name": "Channels",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Toggle which TAK Server groups (data-sync channels / broadcast groups) are active for this connection, matching ATAK's Channels tool.",
   "author": "Jonathan Pattara",
   "entry": "index.js",

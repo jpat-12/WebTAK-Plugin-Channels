@@ -15,7 +15,7 @@ const STORAGE_KEY = 'watc.config.v1';
 
 // Keep in step with plugin.json. Also sent to TAK Server as signClient's ?version=,
 // which is what makes it issue a "channels" certificate.
-const PLUGIN_VERSION = '0.1.1';
+const PLUGIN_VERSION = '0.1.2';
 
 const DEFAULTS = {
   // Blank = same origin as the page (the normal, correct case inside WebTAK).
@@ -74,8 +74,10 @@ function setConfig(patch) {
 // UID (SetActiveServerGroupsOperation). WebTAK's equivalent is
 // `window.WebTAK.user.getUser().clientSeed`.
 //
-// WebTAK's own map feed is a web (OAuth) connection. TAK Server only filters it by
-// these choices when CoreConfig's <auth> has oauthUseGroupCache="true".
+// WebTAK's own map feed is a web (OAuth) connection. TAK Server re-checks it on the same
+// PUT, but only filters it by these choices when CoreConfig's <oauth> element has
+// oauthUseGroupCache="true" (TAK Server 5.0+). checkFeedFollowsChoices() below tells
+// which case this server is in.
 //
 // A "group" here is a TAK Server broadcast/data-sync group (Blue, __ANON__, a mission's
 // group, etc) — this is the server-side mechanism ATAK's Channels UI toggles, distinct
@@ -130,6 +132,37 @@ async function fetchGroups(base) {
 }
 
 /**
+ * Does TAK Server really apply these on/off choices to this WebTAK session?
+ *
+ * Without useCache, /groups/all answers with the groups TAK Server is using for this
+ * session right now (receive side, OUT, only), instead of the saved choices. So a channel
+ * that is saved as off but still listed there is still being delivered.
+ *
+ * @param {Array} groups the list just sent with a successful PUT
+ * @returns {Promise<'applied'|'ignored'|'unknown'>} 'unknown' when it can't be told: no
+ *   receive channel is off, the check failed, or the user is a TAK Server admin (admins
+ *   are always shown every group).
+ */
+async function checkFeedFollowsChoices(base, groups) {
+  const off = groups.filter((g) => !g.active && (g.direction || '').toUpperCase() !== 'IN');
+  if (!off.length) return 'unknown';
+  try {
+    const offNames = new Set(off.map((g) => g.name));
+    const receives = (g) => offNames.has(g.name) && (g.direction || '').toUpperCase() !== 'IN';
+    // An admin gets the server's whole group list for both calls, so for them the saved
+    // list doesn't show the choice just made either.
+    const saved = await fetchGroups(base);
+    if (saved.some((g) => receives(g) && g.active)) return 'unknown';
+    const json = await req(base, '/Marti/api/groups/all');
+    const inUse = Array.isArray(json) ? json : json && json.data;
+    if (!Array.isArray(inUse)) return 'unknown';
+    return inUse.some(receives) ? 'ignored' : 'applied';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
  * Pushes the full, updated group list back to the server so it can diff and apply the
  * new active/inactive state per group. TAK Server matches groups by (name, direction),
  * so send the complete list you got from fetchGroups() with only the flags you changed
@@ -150,15 +183,13 @@ async function pushActiveGroups(base, groups) {
 // Persists the operator's last-chosen active/inactive state per channel, so it survives
 // a WebTAK reload or reconnect.
 //
-// TAK Server's group `active` flag lives on the live connection, not on the account —
-// a fresh connection resets every group to whatever the server's default membership
-// state is (usually all active). Without this, toggling a channel off would only last
-// until the next page reload, which is not how ATAK's own Channels manager behaves: it
-// saves the operator's choice locally and re-applies it after each new connection. This
-// module is that same local memory for WebTAK.
+// TAK Server saves the choices per username, but applies them to WebTAK's session only
+// when its group-cache setting is on, and an admin or another device can change them.
+// This is the local memory the panel re-applies when it opens.
 //
-// Keyed by takServerBase (or the page origin if blank) + group name, so preferences
-// don't bleed across different servers if `takServerBase` is ever overridden for dev.
+// Keyed by takServerBase (or the page origin if blank), then by channel name and
+// direction: TAK Server lists a two-way channel as separate IN and OUT entries with their
+// own switches, so turning one off must not turn the other off on the next refresh.
 
 const PREFS_STORAGE_KEY = 'watc.channel-prefs.v1';
 
@@ -174,15 +205,20 @@ function scopeKey(base) {
   return origin || 'default';
 }
 
+const entryKey = (name, direction) => `${name}|${(direction || '').toUpperCase()}`;
+const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+
 /** @returns {boolean|null} the saved preference, or null if the operator never toggled this channel. */
-function getSavedActive(base, name) {
-  const scope = prefs[scopeKey(base)];
-  return scope && Object.prototype.hasOwnProperty.call(scope, name) ? scope[name] : null;
+function getSavedActive(base, name, direction) {
+  const saved = prefs[scopeKey(base)] || {};
+  const key = entryKey(name, direction);
+  if (has(saved, key)) return saved[key];
+  return has(saved, name) ? saved[name] : null;   // saved by 0.1.1 or older, name only
 }
 
-function saveActive(base, name, active) {
+function saveActive(base, name, direction, active) {
   const key = scopeKey(base);
-  prefs = { ...prefs, [key]: { ...(prefs[key] || {}), [name]: active } };
+  prefs = { ...prefs, [key]: { ...(prefs[key] || {}), [entryKey(name, direction)]: active } };
   try { localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs)); } catch { /* private mode / quota */ }
 }
 
@@ -494,6 +530,14 @@ class ChannelsApi {
     return this._brokerWithRenew('setGroups', { clientUid: currentClientUid() }, groups);
   }
 
+  /**
+   * Whether WebTAK's own map feed follows the choices just pushed. Always asked over the
+   * WebTAK session, in both modes, because that session is what feeds the map.
+   */
+  checkFeed(groups) {
+    return checkFeedFollowsChoices(getConfig().takServerBase, groups);
+  }
+
   // If the broker no longer honours our token (cert expired, revoked, or the broker's
   // store was reset), enroll again once and repeat the call.
   async _brokerWithRenew(action, params, body) {
@@ -547,6 +591,9 @@ const CSS = `
 .watc-cert.cert { color: #24c265; }
 .watc-cert.warn { color: #ffb86e; }
 .watc-cert.error { color: #ff8a8a; }
+.watc-feed { padding: 8px 14px; font-size: 11px; line-height: 1.4; border-bottom: 1px solid #242424;
+  color: #ffb86e; flex: 0 0 auto; }
+.watc-feed[hidden] { display: none; }
 .watc-cert-form { display: flex; gap: 6px; margin-top: 6px; }
 .watc-cert-btn { background: transparent; color: #cfd6e6; border: 1px solid #2a2a30; padding: 4px 8px;
   border-radius: 6px; cursor: pointer; font-size: 11px; margin-left: 6px; }
@@ -652,11 +699,13 @@ class ChannelsPanel {
         <button class="watc-refresh">Refresh</button>
       </div>
       <div class="watc-cert"></div>
+      <div class="watc-feed" hidden></div>
       <div class="watc-body"><div class="watc-empty">Loading…</div></div>
       <div class="watc-foot"></div>`;
     this.body = host.querySelector('.watc-body');
     this.foot = host.querySelector('.watc-foot');
     this.cert = host.querySelector('.watc-cert');
+    this.feed = host.querySelector('.watc-feed');
 
     this.api = getChannelsApi();
     this.api.attach({
@@ -685,6 +734,7 @@ class ChannelsPanel {
       this.groups = await this.api.fetchGroups();
       await this._reconcileSavedPrefs(takServerBase);
       this._render();
+      this._checkFeed();
     } catch (err) {
       this.body.innerHTML = `<div class="watc-error">${escapeHtml(err.message)}</div>`;
     } finally {
@@ -700,7 +750,7 @@ class ChannelsPanel {
   async _reconcileSavedPrefs(takServerBase) {
     let changed = false;
     this.groups.forEach((g) => {
-      const saved = getSavedActive(takServerBase, g.name);
+      const saved = getSavedActive(takServerBase, g.name, g.direction);
       if (saved !== null && saved !== g.active) {
         g.active = saved;
         changed = true;
@@ -712,6 +762,20 @@ class ChannelsPanel {
     } catch {
       // Best effort — the panel still shows the intended state; a later refresh/toggle retries.
     }
+  }
+
+  // The server accepts a toggle even when it won't apply it to WebTAK's own feed, so ask
+  // and say so instead of showing "off" for a channel that keeps arriving.
+  async _checkFeed() {
+    const turn = this._feedTurn = (this._feedTurn || 0) + 1;
+    const result = await this.api.checkFeed(this.groups);
+    if (turn !== this._feedTurn) return;   // a newer toggle is being checked
+    this.feed.hidden = result !== 'ignored';
+    this.feed.textContent = result === 'ignored'
+      ? 'This server saves your channel choices but does not apply them to WebTAK, so channels you turn off '
+        + 'here still show on this map. Ask your TAK Server admin to turn on oauthUseGroupCache, or use '
+        + 'ATAK, WinTAK or CloudTAK.'
+      : '';
   }
 
   _render() {
@@ -764,7 +828,8 @@ class ChannelsPanel {
     input.disabled = true;
     try {
       await this.api.pushActiveGroups(this.groups);
-      saveActive(getConfig().takServerBase, group.name, next);
+      saveActive(getConfig().takServerBase, group.name, group.direction, next);
+      this._checkFeed();
     } catch (err) {
       group.active = prev;
       input.checked = prev;

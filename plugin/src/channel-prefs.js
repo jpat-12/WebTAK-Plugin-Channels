@@ -1,15 +1,13 @@
 // Persists the operator's last-chosen active/inactive state per channel, so it survives
 // a WebTAK reload or reconnect.
 //
-// TAK Server's group `active` flag lives on the live connection, not on the account —
-// a fresh connection resets every group to whatever the server's default membership
-// state is (usually all active). Without this, toggling a channel off would only last
-// until the next page reload, which is not how ATAK's own Channels manager behaves: it
-// saves the operator's choice locally and re-applies it after each new connection. This
-// module is that same local memory for WebTAK.
+// TAK Server saves the choices per username, but applies them to WebTAK's session only
+// when its group-cache setting is on, and an admin or another device can change them.
+// This is the local memory the panel re-applies when it opens.
 //
-// Keyed by takServerBase (or the page origin if blank) + group name, so preferences
-// don't bleed across different servers if `takServerBase` is ever overridden for dev.
+// Keyed by takServerBase (or the page origin if blank), then by channel name and
+// direction: TAK Server lists a two-way channel as separate IN and OUT entries with their
+// own switches, so turning one off must not turn the other off on the next refresh.
 
 const PREFS_STORAGE_KEY = 'watc.channel-prefs.v1';
 
@@ -25,14 +23,19 @@ function scopeKey(base) {
   return origin || 'default';
 }
 
+const entryKey = (name, direction) => `${name}|${(direction || '').toUpperCase()}`;
+const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+
 /** @returns {boolean|null} the saved preference, or null if the operator never toggled this channel. */
-export function getSavedActive(base, name) {
-  const scope = prefs[scopeKey(base)];
-  return scope && Object.prototype.hasOwnProperty.call(scope, name) ? scope[name] : null;
+export function getSavedActive(base, name, direction) {
+  const saved = prefs[scopeKey(base)] || {};
+  const key = entryKey(name, direction);
+  if (has(saved, key)) return saved[key];
+  return has(saved, name) ? saved[name] : null;   // saved by 0.1.1 or older, name only
 }
 
-export function saveActive(base, name, active) {
+export function saveActive(base, name, direction, active) {
   const key = scopeKey(base);
-  prefs = { ...prefs, [key]: { ...(prefs[key] || {}), [name]: active } };
+  prefs = { ...prefs, [key]: { ...(prefs[key] || {}), [entryKey(name, direction)]: active } };
   try { localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs)); } catch { /* private mode / quota */ }
 }

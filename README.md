@@ -50,10 +50,12 @@ changed and skips this one. Without it, those devices aren't told.
 ### Server settings that decide whether WebTAK's own map follows a toggle
 
 WebTAK's map feed is an OAuth web connection, not a certificate (ATAK-style) connection.
-TAK Server applies the saved channel choices to it only when CoreConfig.xml has
-`<auth … oauthUseGroupCache="true">`; cert connections need `x509useGroupCache="true"`.
-Both default to false. Without them a toggle is saved, but the feed it should filter
-ignores it. This plugin doesn't edit CoreConfig; set them yourself.
+TAK Server (5.0 and later) applies the saved channel choices to it only when CoreConfig.xml
+has `oauthUseGroupCache="true"` on the `<oauth>` element inside `<auth>`. Cert connections
+need `x509useGroupCache="true"` on `<auth>` itself. Both default to false. Without them a
+toggle is saved, but the feed it should filter ignores it, and the panel says so. This plugin
+doesn't edit CoreConfig; [docs/KNOWN-LIMITATION.md](docs/KNOWN-LIMITATION.md) has the exact
+lines and one setting to check first, or users can start with every channel off.
 
 ### Signing in with a certificate, the CloudTAK way
 
@@ -155,7 +157,8 @@ revert-on-failure path before ever pointing this at a real server.
 | Feature | State | Notes |
 |---|---|---|
 | List channels (`GET .../groups/all`) | ✅ Working | Same-origin fetch, session cookie auth |
-| Toggle a channel (`PUT .../groups/active`) | ⚠️ Limited in session mode | Without the cert broker, the server accepts the PUT; whether it changes what *this* WebTAK session receives is not guaranteed. See [docs/KNOWN-LIMITATION.md](docs/KNOWN-LIMITATION.md). Optimistic UI update, reverts + shows error on HTTP failure |
+| Toggle a channel (`PUT .../groups/active`) | ⚠️ Needs a server setting | WebTAK's own map follows it only when the server has `oauthUseGroupCache` on. See [docs/KNOWN-LIMITATION.md](docs/KNOWN-LIMITATION.md). Optimistic UI update, reverts + shows error on HTTP failure |
+| Warn when the server ignores channel choices for WebTAK | ✅ Built, tested against a mock server | After each toggle the panel compares the saved choices with the groups the server is really using for this session |
 | Remember on/off choice across reload/reconnect | ✅ Working | `channel-prefs.js`, `localStorage`-backed; re-sent to the server on every refresh (same limitation as the toggle) |
 | Filter/search by name | ✅ Working | Client-side, case-insensitive substring |
 | Direction badge (IN / OUT / BOTH) | ✅ Working | Cosmetic only — doesn't affect the toggle |
@@ -212,6 +215,12 @@ alongside Contacts/Point Dropper. If that API isn't present on your WebTAK build
 registration fails for any reason, it falls back to a floating 🔀 launch button so
 Channels stays usable regardless. `window.TAKChannels` is always available.
 
+### Tests
+
+```bash
+npm test          # node --test, no dependencies: groups API calls and saved choices
+```
+
 ### Dev / test without WebTAK
 
 `plugin/` stays as ES modules for development; `demo/standalone.html` loads them directly
@@ -221,7 +230,7 @@ against a mocked Marti API. Only the built `dist/` bundle goes into WebTAK.
 
 ## Notes & limits
 
-- **In session mode (no cert broker), toggles may not apply to this session.** See [docs/KNOWN-LIMITATION.md](docs/KNOWN-LIMITATION.md).
+- **Toggles don't filter WebTAK's own map unless the server has `oauthUseGroupCache` on**, with or without the cert broker. See [docs/KNOWN-LIMITATION.md](docs/KNOWN-LIMITATION.md).
 - **Requires an authenticated WebTAK session** — the plugin is same-origin and relies on
   the page's existing TAK Server session cookie (and, in certificate mode, on the
   cert broker plugin). There's nothing to configure for this in
