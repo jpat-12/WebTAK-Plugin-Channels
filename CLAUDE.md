@@ -188,6 +188,7 @@ Facts the code can't show. `CLAUDE.stack.md` holds the InfraTAK/web rules from t
 - Version: `plugin/plugin.json` "version" = `PLUGIN_VERSION` in `plugin/src/config.js` (the
   Gradle build reads plugin.json). Bump PATCH only unless Jon says otherwise. The version is
   also sent as signClient's `?version=`, which is what gets the cert its channels EKU.
+- Front-end tests: `npm test` (`test/*.test.mjs`, node only, synthetic groups).
 - Broker tests: `cd takserver-plugin && gradle test shadowJar`. It compiles against
   `sdk-stubs/` unless `local.properties` points at a real TAK Server Plugin SDK jar, which
   must never be committed.

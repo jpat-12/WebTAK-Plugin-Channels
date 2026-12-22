@@ -38,6 +38,7 @@
     <h2>2 · Open the panel</h2>
     <button id="open">Open Channels</button>
     <button id="broker">Simulate cert broker: off</button>
+    <button id="feed">Simulate server without oauthUseGroupCache: off</button>
     <button id="fail">Toggle "simulate PUT failure"</button>
     <button id="close">Close</button>
 
@@ -57,6 +58,7 @@
   <script>
     // --- Mock Marti groups API -------------------------------------------------
     let simulateFailure = false;
+    let feedIgnoresChoices = false;
     const mockGroups = [
       { name: '__ANON__',      direction: 'BOTH', type: 'SYSTEM', bitpos: 0, created: '2024-01-01T00:00:00Z', active: true },
       { name: 'Blue',          direction: 'BOTH', type: 'LDAP',   bitpos: 1, created: '2024-01-01T00:00:00Z', active: true },
@@ -116,7 +118,10 @@
       }
       const u = path;
       if (u.endsWith('/Marti/api/groups/all')) {
-        return new Response(JSON.stringify({ version: '3', type: 'com.bbn.marti.remote.groups.Group', data: mockGroups, nodeId: 'demo' }),
+        // Without useCache, TAK Server lists the receive groups in use for this session.
+        const list = parsed.searchParams.get('useCache') === 'true' ? mockGroups
+          : mockGroups.filter((g) => g.direction !== 'IN' && (g.active || feedIgnoresChoices));
+        return new Response(JSON.stringify({ version: '3', type: 'com.bbn.marti.remote.groups.Group', data: list, nodeId: 'demo' }),
           { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (u.endsWith('/Marti/api/groups/active') && opts.method === 'PUT') {
@@ -137,6 +142,10 @@
     document.getElementById('broker').onclick = (e) => {
       brokerOn = !brokerOn;
       e.target.textContent = `Simulate cert broker: ${brokerOn ? 'on' : 'off'}`;
+    };
+    document.getElementById('feed').onclick = (e) => {
+      feedIgnoresChoices = !feedIgnoresChoices;
+      e.target.textContent = `Simulate server without oauthUseGroupCache: ${feedIgnoresChoices ? 'on' : 'off'}`;
     };
     document.getElementById('fail').onclick = (e) => {
       simulateFailure = !simulateFailure;
