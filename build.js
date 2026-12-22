@@ -20,7 +20,6 @@ const OUT = path.join(OUT_DIR, 'webtak-channels.plugin.js');
 const MODULES = [
   'config.js',
   'marti-groups.js',
-  'channel-prefs.js',
   'cert-broker.js',
   'enrollment.js',
   'channels-api.js',

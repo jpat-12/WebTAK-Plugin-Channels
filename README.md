@@ -57,7 +57,7 @@ The installer copies one file into WebTAK and adds one line to its `webtak-manif
 2. Open **Channels** from the side menu. If your WebTAK version has no place for it there, a round 🔀 button appears.
 3. Type in the box to filter the list, and use the switch beside a channel to turn it on or off.
 
-Your choices are remembered in that browser. Turning a channel off doesn't remove what is already on the map. The
+TAK Server keeps your choices for your username, so they are the same in ATAK. Turning a channel off doesn't remove what is already on the map. The
 **IN**, **OUT** or **BOTH** label shows whether you receive from the channel, send to it, or both.
 
 ## If something goes wrong
@@ -83,7 +83,7 @@ reads and saves channels with it. WebTAK's own map still needs the server settin
 | List channels (`GET .../groups/all`) | ✅ Working | Same-origin fetch, session cookie auth |
 | Toggle a channel (`PUT .../groups/active`) | ⚠️ Needs a server setting | WebTAK's own map follows it only when the server has `oauthUseGroupCache` on. See [docs/KNOWN-LIMITATION.md](docs/KNOWN-LIMITATION.md). Optimistic UI update, reverts + shows error on HTTP failure |
 | Warn when the server ignores channel choices for WebTAK | ✅ Built, tested against a mock server | Compares the saved choices with the groups the server is really using for this session |
-| Remember on/off choice across reload/reconnect | ✅ Working | `channel-prefs.js`, `localStorage`-backed; re-sent to the server on every refresh (same limitation as the toggle) |
+| Same on/off choices as ATAK | ✅ Built, tested against a mock server | TAK Server keeps the choices per user. Opening or refreshing the panel only reads them; nothing is sent until you flip a switch |
 | Filter/search by name | ✅ Working | Client-side, case-insensitive substring |
 | Direction badge (IN / OUT / BOTH) | ✅ Working | Cosmetic only — doesn't affect the toggle |
 | Real docked WebTAK drawer (like Contacts / Point Dropper) | ✅ Working | `Drawer` model + `drawers:[...]` on the Plugin, read directly out of WebTAK's own bundle — see `plugin/index.js` |

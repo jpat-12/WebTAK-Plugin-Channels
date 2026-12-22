@@ -36,8 +36,10 @@ Three things follow from this:
   about its own change. It does not pick which connection is changed.
 - **Choices are per user, not per session.** Turning a channel off in WebTAK also turns it off
   in ATAK for the same username, and the other way round. The server has no per-session choice.
-- **The panel re-sends choices saved in this browser when it opens.** So an old choice made here
-  can undo a newer one made in ATAK. Check the panel after changing channels on another device.
+- **Opening the panel only reads.** It shows the server's current choices and sends nothing, so it
+  can't undo a change made in ATAK. (Up to 0.1.1 it re-sent choices saved in the browser.)
+- **Flipping a switch sends the whole list**, because that is the only form the server takes. If you
+  changed channels on another device while the panel was open, press **Refresh** before you flip one.
 
 ## Turning the setting on (server admin)
 
