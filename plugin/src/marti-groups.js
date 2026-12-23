@@ -18,8 +18,10 @@
 // UID (SetActiveServerGroupsOperation). WebTAK's equivalent is
 // `window.WebTAK.user.getUser().clientSeed`.
 //
-// WebTAK's own map feed is a web (OAuth) connection. TAK Server only filters it by
-// these choices when CoreConfig's <auth> has oauthUseGroupCache="true".
+// WebTAK's own map feed is a web (OAuth) connection. TAK Server re-checks it on the same
+// PUT, but only filters it by these choices when CoreConfig's <oauth> element has
+// oauthUseGroupCache="true" (TAK Server 5.0+). checkFeedFollowsChoices() below tells
+// which case this server is in.
 //
 // A "group" here is a TAK Server broadcast/data-sync group (Blue, __ANON__, a mission's
 // group, etc) — this is the server-side mechanism ATAK's Channels UI toggles, distinct
@@ -71,6 +73,37 @@ export async function fetchGroups(base) {
   const data = Array.isArray(json) ? json : json.data;
   if (!Array.isArray(data)) throw new Error('Unexpected response shape from /Marti/api/groups/all');
   return data;
+}
+
+/**
+ * Does TAK Server really apply these on/off choices to this WebTAK session?
+ *
+ * Without useCache, /groups/all answers with the groups TAK Server is using for this
+ * session right now (receive side, OUT, only), instead of the saved choices. So a channel
+ * that is saved as off but still listed there is still being delivered.
+ *
+ * @param {Array} groups the list just sent with a successful PUT
+ * @returns {Promise<'applied'|'ignored'|'unknown'>} 'unknown' when it can't be told: no
+ *   receive channel is off, the check failed, or the user is a TAK Server admin (admins
+ *   are always shown every group).
+ */
+export async function checkFeedFollowsChoices(base, groups) {
+  const off = groups.filter((g) => !g.active && (g.direction || '').toUpperCase() !== 'IN');
+  if (!off.length) return 'unknown';
+  try {
+    const offNames = new Set(off.map((g) => g.name));
+    const receives = (g) => offNames.has(g.name) && (g.direction || '').toUpperCase() !== 'IN';
+    // An admin gets the server's whole group list for both calls, so for them the saved
+    // list doesn't show the choice just made either.
+    const saved = await fetchGroups(base);
+    if (saved.some((g) => receives(g) && g.active)) return 'unknown';
+    const json = await req(base, '/Marti/api/groups/all');
+    const inUse = Array.isArray(json) ? json : json && json.data;
+    if (!Array.isArray(inUse)) return 'unknown';
+    return inUse.some(receives) ? 'ignored' : 'applied';
+  } catch {
+    return 'unknown';
+  }
 }
 
 /**

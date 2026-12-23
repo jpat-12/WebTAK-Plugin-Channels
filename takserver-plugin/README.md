@@ -67,7 +67,7 @@ TAK Server's copies.
    - `<certificateSigning CA="TAKServer">` with `<TAKServerCAConfig …>` so signClient works.
    - `<auth … x509useGroupCache="true">`, so channel choices made with the cert are kept
      and applied to the user's cert connections.
-   - `<auth … oauthUseGroupCache="true">` if WebTAK's own map feed should follow the same
+   - `<oauth … oauthUseGroupCache="true">` (inside `<auth>`) if WebTAK's own map feed should follow the same
      choices. WebTAK's feed is an OAuth web connection, not a cert connection.
 
 The Channels WebTAK plugin uses the broker automatically when it answers, and falls back

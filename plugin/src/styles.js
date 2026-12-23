@@ -23,6 +23,9 @@ const CSS = `
 .watc-cert.cert { color: #24c265; }
 .watc-cert.warn { color: #ffb86e; }
 .watc-cert.error { color: #ff8a8a; }
+.watc-feed { padding: 8px 14px; font-size: 11px; line-height: 1.4; border-bottom: 1px solid #242424;
+  color: #ffb86e; flex: 0 0 auto; }
+.watc-feed[hidden] { display: none; }
 .watc-cert-form { display: flex; gap: 6px; margin-top: 6px; }
 .watc-cert-btn { background: transparent; color: #cfd6e6; border: 1px solid #2a2a30; padding: 4px 8px;
   border-radius: 6px; cursor: pointer; font-size: 11px; margin-left: 6px; }

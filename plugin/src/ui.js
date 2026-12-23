@@ -18,8 +18,6 @@
 // under the toolbar shows which, and is where the one-time password prompt appears.
 
 import { getChannelsApi } from './channels-api.js';
-import { getConfig } from './config.js';
-import { getSavedActive, saveActive } from './channel-prefs.js';
 
 export class ChannelsPanel {
   constructor(host) {
@@ -35,11 +33,13 @@ export class ChannelsPanel {
         <button class="watc-refresh">Refresh</button>
       </div>
       <div class="watc-cert"></div>
+      <div class="watc-feed" hidden></div>
       <div class="watc-body"><div class="watc-empty">Loading…</div></div>
       <div class="watc-foot"></div>`;
     this.body = host.querySelector('.watc-body');
     this.foot = host.querySelector('.watc-foot');
     this.cert = host.querySelector('.watc-cert');
+    this.feed = host.querySelector('.watc-feed');
 
     this.api = getChannelsApi();
     this.api.attach({
@@ -64,10 +64,11 @@ export class ChannelsPanel {
     refreshBtn.disabled = true;
     this.body.innerHTML = `<div class="watc-empty">Loading…</div>`;
     try {
-      const { takServerBase } = getConfig();
+      // Show what the server has now and send nothing. The choices belong to the user, not to
+      // this browser: the newest one may have been made in ATAK.
       this.groups = await this.api.fetchGroups();
-      await this._reconcileSavedPrefs(takServerBase);
       this._render();
+      this._checkFeed();
     } catch (err) {
       this.body.innerHTML = `<div class="watc-error">${escapeHtml(err.message)}</div>`;
     } finally {
@@ -76,25 +77,18 @@ export class ChannelsPanel {
     }
   }
 
-  // A fresh connection resets every group to the server's default active state, which
-  // drops whatever the operator previously chose. Re-apply any saved preference that
-  // disagrees with what the server just handed back, in one PUT, before rendering —
-  // so the panel never flashes the server default before snapping to the saved state.
-  async _reconcileSavedPrefs(takServerBase) {
-    let changed = false;
-    this.groups.forEach((g) => {
-      const saved = getSavedActive(takServerBase, g.name);
-      if (saved !== null && saved !== g.active) {
-        g.active = saved;
-        changed = true;
-      }
-    });
-    if (!changed) return;
-    try {
-      await this.api.pushActiveGroups(this.groups);
-    } catch {
-      // Best effort — the panel still shows the intended state; a later refresh/toggle retries.
-    }
+  // The server accepts a toggle even when it won't apply it to WebTAK's own feed, so ask
+  // and say so instead of showing "off" for a channel that keeps arriving.
+  async _checkFeed() {
+    const turn = this._feedTurn = (this._feedTurn || 0) + 1;
+    const result = await this.api.checkFeed(this.groups);
+    if (turn !== this._feedTurn) return;   // a newer toggle is being checked
+    this.feed.hidden = result !== 'ignored';
+    this.feed.textContent = result === 'ignored'
+      ? 'This server saves your channel choices but does not apply them to WebTAK, so channels you turn off '
+        + 'here still show on this map. Ask your TAK Server admin to turn on oauthUseGroupCache, or use '
+        + 'ATAK, WinTAK or CloudTAK.'
+      : '';
   }
 
   _render() {
@@ -147,7 +141,7 @@ export class ChannelsPanel {
     input.disabled = true;
     try {
       await this.api.pushActiveGroups(this.groups);
-      saveActive(getConfig().takServerBase, group.name, next);
+      this._checkFeed();
     } catch (err) {
       group.active = prev;
       input.checked = prev;

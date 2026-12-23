@@ -38,10 +38,12 @@ changed and skips this one. Without it, those devices aren't told.
 ### Server settings that decide whether WebTAK's own map follows a toggle
 
 WebTAK's map feed is an OAuth web connection, not a certificate (ATAK-style) connection.
-TAK Server applies the saved channel choices to it only when CoreConfig.xml has
-`<auth … oauthUseGroupCache="true">`; cert connections need `x509useGroupCache="true"`.
-Both default to false. Without them a toggle is saved, but the feed it should filter
-ignores it. This plugin doesn't edit CoreConfig; set them yourself.
+TAK Server (5.0 and later) applies the saved channel choices to it only when CoreConfig.xml
+has `oauthUseGroupCache="true"` on the `<oauth>` element inside `<auth>`. Cert connections
+need `x509useGroupCache="true"` on `<auth>` itself. Both default to false. Without them a
+toggle is saved, but the feed it should filter ignores it, and the panel says so. This plugin
+doesn't edit CoreConfig; [KNOWN-LIMITATION.md](KNOWN-LIMITATION.md) has the exact lines and
+one setting to check first, or users can start with every channel off.
 
 ### Signing in with a certificate, the CloudTAK way
 
@@ -79,17 +81,14 @@ data left saying which channel it came from. Matches ATAK's own behavior in this
 this is a property of the underlying TAK Server mechanism, not a gap specific to this
 plugin.
 
-### Why toggles need to be remembered locally, not just server-side
+### Where your choices are kept
 
-TAK Server saves the choices per username in its active-group cache, but it only
-applies them to a connection when the group-cache settings above are on, and a cache
-entry can be reset (for example by a server restart or an admin change). In testing, a
-new WebTAK session came back with the server's default group state, so a channel you
-turned off could silently come back on after a reload. `channel-prefs.js` is the
-fix: every successful toggle is saved to `localStorage` (keyed by server + channel name),
-and each time the panel opens or refreshes, it compares the server's just-fetched state
-against your saved choices and re-applies any that drifted — in one `PUT`, before you see
-anything render. This is the same thing ATAK's own Channels manager does on reconnect.
+Only on TAK Server, per username. When the panel opens or refreshes it reads them
+(`GET .../groups/all?useCache=true`) and sends nothing.
+
+Versions up to 0.1.1 also kept a copy in the browser and re-sent it every time the panel
+opened, which could undo a newer change made in ATAK. If the server ever loses or resets its
+saved choices, the panel now shows the server's state and you set the channels again.
 
 ## How it joins WebTAK
 
@@ -119,9 +118,6 @@ plugin/
     channels-api.js     Picks certificate mode (cert broker) or session mode for the panel
     cert-broker.js      Client for the Channels Cert Broker TAK Server plugin
     enrollment.js       ATAK-style certificate enrollment at sign-in, via the broker
-    channel-prefs.js     Remembers the operator's last on/off choice per channel across
-                        reloads/reconnects (TAK Server resets the active flag per
-                        connection, not per account — see below)
     ui.js               ChannelsPanel: filterable list + per-channel toggle switches,
                         mounts into any host element (WebTAK's own drawer container, or
                         the floating fallback below)

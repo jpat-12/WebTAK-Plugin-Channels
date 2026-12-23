@@ -9,9 +9,8 @@ Server also calls it a group) is a set of people who see each other's traffic, s
 hides its future traffic from you.
 
 > **Know this before you install.** With the standard installation, TAK Server accepts your switch, but WebTAK's own
-> map may still show that channel's traffic. It depends on server settings: see
-> [Known limitation](docs/KNOWN-LIMITATION.md). An optional server add-on is meant to fix this, but it hasn't been tested
-> on a live server yet.
+> map follows it only if your administrator has turned on one server setting, which is off by default. The panel shows
+> an amber note when the setting is off. See [Known limitation](docs/KNOWN-LIMITATION.md).
 
 ## Try it first, without a server
 
@@ -58,7 +57,7 @@ The installer copies one file into WebTAK and adds one line to its `webtak-manif
 2. Open **Channels** from the side menu. If your WebTAK version has no place for it there, a round 🔀 button appears.
 3. Type in the box to filter the list, and use the switch beside a channel to turn it on or off.
 
-Your choices are remembered in that browser. Turning a channel off doesn't remove what is already on the map. The
+TAK Server keeps your choices for your username, so they are the same in ATAK. Turning a channel off doesn't remove what is already on the map. The
 **IN**, **OUT** or **BOTH** label shows whether you receive from the channel, send to it, or both.
 
 ## If something goes wrong
@@ -69,12 +68,12 @@ Your choices are remembered in that browser. Turning a channel off doesn't remov
 | The installer says the manifest is invalid | `webtak-manifest.json` was already broken, and that stops every plugin. Restore it from a backup |
 | Error 401 or 403 in the panel | Your WebTAK session has ended. Sign in again |
 | The list is empty or a channel is missing | Your administrator adds you to channels in TAK Server. This plugin can't |
-| A channel is off but you still see its traffic | See [Known limitation](docs/KNOWN-LIMITATION.md) |
+| An amber note says the server doesn't apply your choices, or a channel is off but you still see its traffic | See [Known limitation](docs/KNOWN-LIMITATION.md) |
 
 ## Optional: the certificate add-on
 
-The **Channels Cert Broker** is a TAK Server plugin that gives each WebTAK user a certificate, as CloudTAK does, so that
-switches apply to the right connection. It is built but not tested on a live server. See
+The **Channels Cert Broker** is a TAK Server plugin that gives each WebTAK user a certificate, as CloudTAK does, and
+reads and saves channels with it. WebTAK's own map still needs the server setting above. It is built but not tested on a live server. See
 [takserver-plugin/README.md](takserver-plugin/README.md).
 
 ## Feature status
@@ -82,8 +81,9 @@ switches apply to the right connection. It is built but not tested on a live ser
 | Feature | State | Notes |
 |---|---|---|
 | List channels (`GET .../groups/all`) | ✅ Working | Same-origin fetch, session cookie auth |
-| Toggle a channel (`PUT .../groups/active`) | ⚠️ Limited in session mode | Without the cert broker, the server accepts the PUT; whether it changes what *this* WebTAK session receives is not guaranteed. See [docs/KNOWN-LIMITATION.md](docs/KNOWN-LIMITATION.md). Optimistic UI update, reverts + shows error on HTTP failure |
-| Remember on/off choice across reload/reconnect | ✅ Working | `channel-prefs.js`, `localStorage`-backed; re-sent to the server on every refresh (same limitation as the toggle) |
+| Toggle a channel (`PUT .../groups/active`) | ⚠️ Needs a server setting | WebTAK's own map follows it only when the server has `oauthUseGroupCache` on. See [docs/KNOWN-LIMITATION.md](docs/KNOWN-LIMITATION.md). Optimistic UI update, reverts + shows error on HTTP failure |
+| Warn when the server ignores channel choices for WebTAK | ✅ Built, tested against a mock server | Compares the saved choices with the groups the server is really using for this session |
+| Same on/off choices as ATAK | ✅ Built, tested against a mock server | TAK Server keeps the choices per user. Opening or refreshing the panel only reads them; nothing is sent until you flip a switch |
 | Filter/search by name | ✅ Working | Client-side, case-insensitive substring |
 | Direction badge (IN / OUT / BOTH) | ✅ Working | Cosmetic only — doesn't affect the toggle |
 | Real docked WebTAK drawer (like Contacts / Point Dropper) | ✅ Working | `Drawer` model + `drawers:[...]` on the Plugin, read directly out of WebTAK's own bundle — see `plugin/index.js` |
@@ -98,11 +98,12 @@ switches apply to the right connection. It is built but not tested on a live ser
 - [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md): the TAK Server calls behind the panel, the server settings that matter,
   the file layout and the `window.TAKChannels` API.
 - The source in `plugin/` is plain JavaScript modules. After a change, run `node build.js` to rebuild
-  `dist/webtak-channels.plugin.js`, the one file that gets installed.
+  `dist/webtak-channels.plugin.js`, the one file that gets installed. `npm test` runs the tests (Node only, nothing to
+  install).
 
 ## Notes & limits
 
-- **In session mode (no cert broker), toggles may not apply to this session.** See [docs/KNOWN-LIMITATION.md](docs/KNOWN-LIMITATION.md).
+- **Toggles don't filter WebTAK's own map unless the server has `oauthUseGroupCache` on**, with or without the cert broker. See [docs/KNOWN-LIMITATION.md](docs/KNOWN-LIMITATION.md).
 - **Requires an authenticated WebTAK session** — the plugin is same-origin and relies on
   the page's existing TAK Server session cookie (and, in certificate mode, on the
   cert broker plugin). There's nothing to configure for this in
