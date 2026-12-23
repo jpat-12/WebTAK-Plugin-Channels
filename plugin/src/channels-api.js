@@ -6,7 +6,7 @@
 // else falls back to session mode so Channels keeps working.
 
 // No `as` renames: build.js concatenates modules, so imports must keep their names.
-import { fetchGroups, pushActiveGroups, currentClientUid } from './marti-groups.js';
+import { fetchGroups, pushActiveGroups, currentClientUid, checkFeedFollowsChoices } from './marti-groups.js';
 import { brokerCall, BrokerUnavailableError } from './cert-broker.js';
 import { ensureCertificate, clearToken } from './enrollment.js';
 import { getConfig, setConfig, PLUGIN_VERSION } from './config.js';
@@ -110,6 +110,14 @@ class ChannelsApi {
     const { takServerBase } = getConfig();
     if (this.mode !== 'cert') return pushActiveGroups(takServerBase, groups);
     return this._brokerWithRenew('setGroups', { clientUid: currentClientUid() }, groups);
+  }
+
+  /**
+   * Whether WebTAK's own map feed follows the choices just pushed. Always asked over the
+   * WebTAK session, in both modes, because that session is what feeds the map.
+   */
+  checkFeed(groups) {
+    return checkFeedFollowsChoices(getConfig().takServerBase, groups);
   }
 
   // If the broker no longer honours our token (cert expired, revoked, or the broker's

@@ -10,7 +10,7 @@ const STORAGE_KEY = 'watc.config.v1';
 
 // Keep in step with plugin.json. Also sent to TAK Server as signClient's ?version=,
 // which is what makes it issue a "channels" certificate.
-export const PLUGIN_VERSION = '0.1.1';
+export const PLUGIN_VERSION = '0.1.2';
 
 export const DEFAULTS = {
   // Blank = same origin as the page (the normal, correct case inside WebTAK).
