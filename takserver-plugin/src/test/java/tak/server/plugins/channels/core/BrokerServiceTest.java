@@ -215,6 +215,22 @@ class BrokerServiceTest {
     }
 
     @Test
+    void someoneElseStartingMyEnrollmentCannotBlockOrTakeIt() throws Exception {
+        String jonCsr = begin("jon");
+        // Anyone signed in can call begin with any username, with any subject fields.
+        JSONObject other = call("begin", "JON", "{\"nameEntries\":[{\"name\":\"O\",\"value\":\"Elsewhere\"}]}");
+        assertTrue(other.getBoolean("ok"), other.toString());
+
+        var mine = new JcaPKCS10CertificationRequest(Base64.getDecoder().decode(jonCsr));
+        var theirs = new JcaPKCS10CertificationRequest(Base64.getDecoder().decode(other.getString("csr")));
+        assertEquals(mine.getPublicKey(), theirs.getPublicKey());
+        assertTrue(theirs.getSubject().toString().contains("Elsewhere"));
+
+        // Jon's certificate, signed from the CSR he was given first, still completes.
+        assertTrue(completeWith("jon", pki.signCsr(jonCsr, true, 365)).getBoolean("ok"));
+    }
+
+    @Test
     void pingNeedsNoUser() {
         assertTrue(new JSONObject(broker.handle(Map.of("action", "ping"), "{}")).getBoolean("ok"));
     }
