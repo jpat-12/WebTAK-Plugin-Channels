@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * Key pairs waiting for TAK Server to sign their CSR, one per username, in memory only.
@@ -29,14 +30,26 @@ public final class PendingEnrollments {
         this.clock = clock;
     }
 
-    public synchronized void put(String username, KeyPair keyPair) throws BrokerException {
+    /**
+     * Returns the key pair already waiting for this username, or stores and returns a new one.
+     *
+     * A second "begin" must not replace the first one's key: anyone can call it with any
+     * username, and a replaced key would make the real user's signed certificate useless.
+     * The expiry is not extended either, so repeat calls can't keep a key alive.
+     */
+    public synchronized KeyPair getOrCreate(String username, Supplier<KeyPair> fresh) throws BrokerException {
         prune();
         String key = key(username);
-        if (!entries.containsKey(key) && entries.size() >= max) {
+        Entry existing = entries.get(key);
+        if (existing != null) {
+            return existing.keyPair();
+        }
+        if (entries.size() >= max) {
             throw new BrokerException("Too many enrollments in progress; try again in a minute.");
         }
-        entries.remove(key);
+        KeyPair keyPair = fresh.get();
         entries.put(key, new Entry(keyPair, clock.instant().plus(ttl)));
+        return keyPair;
     }
 
     /** Removes and returns the pending key pair, or null if there is none or it expired. */

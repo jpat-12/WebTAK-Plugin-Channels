@@ -81,6 +81,13 @@ hash of the session token. This protects copies and backups of the folder, not a
 someone already running as the `tak` user, who can read TAK Server's CA anyway.
 The plugin never logs tokens, keys or passwords.
 
+The session token can still reach a log the plugin doesn't write: TAK Server's audit log
+(when audit logging is on) and any reverse proxy in front of TAK Server record request
+addresses, query string included. Whoever can read those logs could use a token to list
+and switch that user's channels until the certificate behind it expires or the user
+enrolls again. It gives them nothing else, and never the private key. Keep those logs
+admin-only.
+
 Re-enrolling mints a new certificate; old ones stay valid until they expire unless an
 admin revokes them (`DELETE /Marti/api/certadmin/cert/revoke/{ids}`).
 

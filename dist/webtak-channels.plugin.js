@@ -15,7 +15,7 @@ const STORAGE_KEY = 'watc.config.v1';
 
 // Keep in step with plugin.json. Also sent to TAK Server as signClient's ?version=,
 // which is what makes it issue a "channels" certificate.
-const PLUGIN_VERSION = '0.1.2';
+const PLUGIN_VERSION = '0.1.3';
 
 const DEFAULTS = {
   // Blank = same origin as the page (the normal, correct case inside WebTAK).
@@ -349,7 +349,7 @@ async function ensureCertificate({ base, username, clientUid, version, askPasswo
   let auth = null;
   let cfg = await fetchTlsConfig(base, null);
   if (cfg.authFailed) {
-    auth = await passwordAuth(username, askPassword);
+    auth = await passwordAuth(base, username, askPassword);
     cfg = await fetchTlsConfig(base, auth);
     if (cfg.authFailed) throw new Error('TAK Server did not accept that password.');
   }
@@ -358,7 +358,7 @@ async function ensureCertificate({ base, username, clientUid, version, askPasswo
 
   let signed = await signClient(base, csr, clientUid, version, auth);
   if (signed.authFailed && !auth) {
-    auth = await passwordAuth(username, askPassword);
+    auth = await passwordAuth(base, username, askPassword);
     signed = await signClient(base, csr, clientUid, version, auth);
   }
   if (signed.authFailed) throw new Error('TAK Server did not accept that password.');
@@ -368,7 +368,18 @@ async function ensureCertificate({ base, username, clientUid, version, askPasswo
   return { token: done.token, notAfter: done.notAfter, channels: done.channels };
 }
 
-async function passwordAuth(username, askPassword) {
+// The password only ever goes to the server this page came from. takServerBase is a
+// developer setting kept in localStorage, so it can't be trusted with a password.
+function sameOriginAsPage(base) {
+  const b = apiBase(base);
+  if (!b || typeof location === 'undefined') return true;
+  try { return new URL(b, location.href).origin === location.origin; } catch { return false; }
+}
+
+async function passwordAuth(base, username, askPassword) {
+  if (!sameOriginAsPage(base)) {
+    throw new Error('Certificates can only be requested from the TAK Server this page was loaded from.');
+  }
   const password = await askPassword();
   if (!password) throw new Error('A password is needed to get a certificate.');
   return basic(username, password);
