@@ -21,6 +21,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.json.JSONTokener;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The broker's request handling, kept free of TAK Server SDK types so it can be tested
@@ -39,6 +41,9 @@ public final class BrokerService {
 
     /** Matches CloudTAK: re-enroll when the cert has less than this left. */
     static final Duration RENEW_WINDOW = Duration.ofDays(7);
+
+    // Never log a request parameter here: the session token is one of them.
+    private static final Logger logger = LoggerFactory.getLogger(BrokerService.class);
 
     private static final int MAX_NAME_ENTRIES = 16;
     private static final int MAX_FIELD_LENGTH = 256;
@@ -81,11 +86,19 @@ public final class BrokerService {
             };
             return result.put("ok", true).toString();
         } catch (BrokerException e) {
+            if (e.getCause() != null) {
+                logger.warn("Channels cert broker: {}", e.getMessage(), e.getCause());
+            }
             return error(e.getMessage());
         } catch (IOException e) {
+            logger.error("Channels cert broker: certificate store failure", e);
             return error("The certificate store could not be read or written.");
         } catch (JSONException e) {
             return error("The request was not valid JSON.");
+        } catch (RuntimeException e) {
+            // Whatever a caller sends, answer in the broker's own format and tell them nothing.
+            logger.error("Channels cert broker: unexpected failure", e);
+            return error("The cert broker could not handle that request.");
         }
     }
 
@@ -101,9 +114,10 @@ public final class BrokerService {
                 entries.add(new NameEntry(field(e.getString("name")), field(e.getString("value"))));
             }
         }
-        KeyPair kp = CsrFactory.newKeyPair(keySize);
-        byte[] csr = CsrFactory.csr(kp, CsrFactory.subject(username, entries));
-        pending.put(username, kp);
+        // Build the subject first, so a refused request costs no key generation.
+        var subject = CsrFactory.subject(username, entries);
+        KeyPair kp = pending.getOrCreate(username, () -> CsrFactory.newKeyPair(keySize));
+        byte[] csr = CsrFactory.csr(kp, subject);
         return new JSONObject().put("csr", Base64.getEncoder().encodeToString(csr));
     }
 

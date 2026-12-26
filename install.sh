@@ -26,7 +26,7 @@ command -v python3 >/dev/null || { echo "ERROR: python3 required."; exit 1; }
 [ -f "$MANIFEST" ] || { echo "ERROR: $MANIFEST not found. Set WEBTAK_DIR."; exit 1; }
 
 # Guard: refuse to touch a manifest that is already invalid JSON (would wipe icon sets etc.).
-python3 -c "import json; json.load(open('$MANIFEST'))" 2>/dev/null \
+python3 -c "import json, sys; json.load(open(sys.argv[1]))" "$MANIFEST" 2>/dev/null \
   || { echo "ERROR: $MANIFEST is not valid JSON. Fix it first, then re-run."; exit 1; }
 
 REMOVE=0
