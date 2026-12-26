@@ -53,7 +53,9 @@ public final class HttpsGroupsTransport implements GroupsTransport {
             HttpResponse<String> res = client.send(req.build(), HttpResponse.BodyHandlers.ofString());
             return new HttpResult(res.statusCode(), res.body());
         } catch (IOException e) {
-            throw new BrokerException("Could not reach TAK Server at " + apiBase + ": " + e.getMessage(), e);
+            // The address and the reason go to the server log (BrokerService logs the cause), not the caller.
+            throw new BrokerException("The cert broker could not reach TAK Server's certificate port. "
+                    + "Ask your TAK Server admin to check the broker's apiUrl setting.", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new BrokerException("Interrupted while calling TAK Server", e);
