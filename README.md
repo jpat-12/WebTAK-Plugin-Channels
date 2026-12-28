@@ -3,6 +3,12 @@
 Adds a **Channels** panel to WebTAK: a list of the channels you belong to, with a switch to turn each one on or off.
 ATAK already has this. WebTAK doesn't.
 
+## What it looks like
+
+![The Channels panel over a map, listing six channels such as Command, Medical and Search Team 1, each with an on or off switch, and an amber note about a server setting](docs/images/channels-panel.png)
+
+*The Channels panel. The amber note shows only when a server setting is off (explained below). Made-up data on a stand-in map, not a real WebTAK.*
+
 **New to TAK?** TAK (Team Awareness Kit) is a family of map apps that show a team where everyone is. **ATAK** is the
 Android app. **WebTAK** is the version that runs in a web browser, served by your **TAK Server**. A **channel** (TAK
 Server also calls it a group) is a set of people who see each other's traffic, such as "Search Team 1". Turning one off
